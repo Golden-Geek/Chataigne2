@@ -1,6 +1,7 @@
 use super::super::super::selection::{
     keyboard_specific_device_selected, selected_keyboard_device, selection_matches_keyboard,
 };
+use super::windows_device::capture_instance;
 use super::*;
 use serde::Deserialize;
 use std::{
@@ -13,14 +14,11 @@ use std::{
     thread,
     time::Instant,
 };
-use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
-    CM_Get_Device_IDW, CM_Get_Parent, CM_Locate_DevNodeW, CM_LOCATE_DEVNODE_NORMAL, CR_SUCCESS, MAX_DEVICE_ID_LEN,
-};
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
 mod protocol;
 mod share;
-use protocol::Keyboard;
+use protocol::{AttachError, Keyboard};
 
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_STATE_BYTES: usize = 512 * 1024;
@@ -32,11 +30,31 @@ pub(super) struct Input<P> {
     pending: VecDeque<KeyboardRuntimeEvent>,
     selection: String,
     capture: bool,
-    session: Option<(DiscoveredKeyboardDevice, Keyboard)>,
+    session: Option<Session>,
     share: Option<(DiscoveredKeyboardDevice, share::Lease)>,
-    share_error: Option<String>,
+    capture_error: Option<String>,
+    recovery: Option<Recovery>,
     status: Option<CaptureStatus>,
     retry_at: Instant,
+}
+
+struct Session {
+    device: DiscoveredKeyboardDevice,
+    instance: String,
+    keyboard: Keyboard,
+}
+
+struct Recovery {
+    instance: String,
+    error: String,
+    was_absent: bool,
+}
+
+impl Recovery {
+    fn observe_presence(&mut self, present: bool) -> bool {
+        self.was_absent |= !present;
+        self.was_absent && present
+    }
 }
 
 impl<P: Provider> Input<P> {
@@ -50,7 +68,8 @@ impl<P: Provider> Input<P> {
             capture: false,
             session: None,
             share: None,
-            share_error: None,
+            capture_error: None,
+            recovery: None,
             status: None,
             retry_at: Instant::now(),
         }
@@ -63,7 +82,7 @@ impl<P: Provider> Input<P> {
         if !keyboard_specific_device_selected(&self.selection) {
             return (capture_requires_device(), Vec::new());
         }
-        if let Some(error) = &self.share_error {
+        if let Some(error) = &self.capture_error {
             return (CaptureStatus::Unavailable(error.clone()), Vec::new());
         }
         if let Some((_, lease)) = &self.share {
@@ -71,33 +90,56 @@ impl<P: Provider> Input<P> {
                 Ok(true) => {}
                 Ok(false) => return (waiting_for_approval(), Vec::new()),
                 Err(error) => {
-                    self.session = None;
-                    self.share = None;
-                    self.share_error = Some(error.clone());
+                    self.reject_capture(error.clone());
                     return (CaptureStatus::Unavailable(error), Vec::new());
                 }
             }
         }
-        if let Some((device, keyboard)) = &mut self.session {
-            match keyboard.poll() {
+        if let Some(session) = &mut self.session {
+            match session.keyboard.poll() {
                 Ok(events) => {
                     return (
                         CaptureStatus::Active,
                         events
                             .into_iter()
                             .map(|event| KeyboardRuntimeEvent::Input {
-                                device: device.variant_id.clone(),
+                                device: session.device.variant_id.clone(),
                                 event,
                             })
                             .collect(),
                     )
                 }
                 Err(error) => {
+                    self.recovery = Some(Recovery {
+                        instance: std::mem::take(&mut session.instance),
+                        error: format!("{error} Reconnect the keyboard or toggle Capture Keyboard to retry."),
+                        was_absent: false,
+                    });
                     self.session = None;
                     self.retry_at = Instant::now() + RETRY_DELAY;
-                    return (CaptureStatus::Unavailable(error), Vec::new());
                 }
             }
+        }
+        if let Some(recovery) = &mut self.recovery {
+            // Raw Input drops the device during every USB/IP handoff. Only a physical
+            // absence reported by usbipd-win can authorize a new automatic attachment.
+            let mut can_restart = false;
+            if Instant::now() >= self.retry_at {
+                self.retry_at = Instant::now() + RETRY_DELAY;
+                if let Ok(state) = usbipd_state(cancelled) {
+                    can_restart = recovery.observe_presence(state.devices.iter().any(|device| {
+                        device.instance_id.eq_ignore_ascii_case(&recovery.instance) && device.bus_id.is_some()
+                    }));
+                }
+            }
+            if !can_restart {
+                return (CaptureStatus::Unavailable(recovery.error.clone()), Vec::new());
+            }
+            self.recovery = None;
+            self.retry_at = Instant::now();
+        }
+        if Instant::now() < self.retry_at {
+            return (self.status.clone().unwrap_or_default(), Vec::new());
         }
         let Some(device) = selected_keyboard_device(&self.selection, &self.raw_catalog) else {
             return (
@@ -105,14 +147,11 @@ impl<P: Provider> Input<P> {
                 Vec::new(),
             );
         };
-        if Instant::now() < self.retry_at {
-            return (self.status.clone().unwrap_or_default(), Vec::new());
-        }
-        let result = self.open_selected(&device, cancelled);
+        let result = self.open_selected(device, cancelled);
         self.retry_at = Instant::now() + RETRY_DELAY;
         match result {
-            Ok(Some(keyboard)) => {
-                self.session = Some((device, keyboard));
+            Ok(Some(session)) => {
+                self.session = Some(session);
                 (CaptureStatus::Active, Vec::new())
             }
             Ok(None) => (waiting_for_approval(), Vec::new()),
@@ -122,11 +161,11 @@ impl<P: Provider> Input<P> {
 
     fn open_selected(
         &mut self,
-        selected: &DiscoveredKeyboardDevice,
+        selected: DiscoveredKeyboardDevice,
         cancelled: &dyn Fn() -> bool,
-    ) -> Result<Option<Keyboard>, String> {
+    ) -> Result<Option<Session>, String> {
         let instance =
-            parent_usb_instance(&selected.variant_id).ok_or("Windows capture requires a dedicated USB keyboard.")?;
+            capture_instance(&selected.variant_id).inspect_err(|error| self.reject_capture(error.clone()))?;
         let state = usbipd_state(cancelled)?;
         let mut matches = state
             .devices
@@ -150,21 +189,39 @@ impl<P: Provider> Input<P> {
             return Err("USB keyboard capture cancelled.".into());
         }
         if device.persisted_guid.is_some() {
-            return Keyboard::attach(bus, &instance, cancelled).map(Some);
+            return match Keyboard::attach(bus, &instance, cancelled) {
+                Ok(keyboard) => Ok(Some(Session {
+                    device: selected,
+                    instance,
+                    keyboard,
+                })),
+                Err(AttachError::Connect(error)) => Err(error),
+                Err(AttachError::Setup(error)) => {
+                    let error = format!("{error} Toggle Capture Keyboard to retry.");
+                    self.reject_capture(error.clone());
+                    Err(error)
+                }
+            };
         }
         if self.share.is_some() {
             return Err("Waiting for usbipd-win to report the temporary USB keyboard share.".into());
         }
         match share::Lease::start(&instance, bus) {
             Ok(lease) => {
-                self.share = lease.map(|lease| (selected.clone(), lease));
+                self.share = lease.map(|lease| (selected, lease));
                 Ok(None)
             }
             Err(error) => {
-                self.share_error = Some(error.clone());
+                self.reject_capture(error.clone());
                 Err(error)
             }
         }
+    }
+
+    fn reject_capture(&mut self, error: String) {
+        self.session = None;
+        self.share = None;
+        self.capture_error = Some(error);
     }
 }
 
@@ -182,7 +239,11 @@ impl<P: Provider> Provider for Input<P> {
         let still_selected = |device: &DiscoveredKeyboardDevice| {
             capture && keyboard_specific_device_selected(selection) && selection_matches_keyboard(selection, device)
         };
-        if !self.session.as_ref().is_some_and(|(device, _)| still_selected(device)) {
+        if !self
+            .session
+            .as_ref()
+            .is_some_and(|session| still_selected(&session.device))
+        {
             self.session = None;
         }
         if !self.share.as_ref().is_some_and(|(device, _)| still_selected(device)) {
@@ -203,7 +264,8 @@ impl<P: Provider> Provider for Input<P> {
             self.capture = capture;
             self.pending.clear();
             self.status = None;
-            self.share_error = None;
+            self.capture_error = None;
+            self.recovery = None;
             self.retry_at = Instant::now();
         }
         if self.pending.is_empty() {
@@ -221,7 +283,7 @@ impl<P: Provider> Provider for Input<P> {
             }
             let attached = self.session.is_some();
             let (status, keys) = self.update_capture(cancelled);
-            if let Some((device, _)) = &self.session {
+            if let Some(Session { device, .. }) = &self.session {
                 raw_keys.retain(|event| !matches!(event, KeyboardRuntimeEvent::Input { device: id, .. } if id == &device.variant_id));
             }
             if catalog_changed || attached != self.session.is_some() || self.catalog.is_none() {
@@ -242,7 +304,7 @@ impl<P> Input<P> {
     fn publish_catalog(&mut self) {
         let mut catalog = self.raw_catalog.clone();
         // The USB/IP attachment removes the keyboard from Raw Input until the socket closes.
-        if let Some((device, _)) = &self.session {
+        if let Some(Session { device, .. }) = &self.session {
             if !catalog.iter().any(|row| row.variant_id == device.variant_id) {
                 if catalog.len() == MAX_DEVICES {
                     catalog.pop();
@@ -266,37 +328,6 @@ fn valid_bus_id(id: &str) -> bool {
             let digits = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit());
             digits(bus) && ports.split('.').all(digits)
         })
-}
-
-fn parent_usb_instance(path: &str) -> Option<String> {
-    let iface = path.strip_prefix(r"\\?\").or_else(|| path.strip_prefix(r"\??\"))?;
-    let (instance, _) = iface.split_once("#{")?;
-    let instance: Vec<_> = instance.replace('#', "\\").encode_utf16().chain(Some(0)).collect();
-    let mut node = 0;
-    if unsafe { CM_Locate_DevNodeW(&mut node, instance.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) } != CR_SUCCESS {
-        return None;
-    }
-    for _ in 0..8 {
-        let mut id = [0; MAX_DEVICE_ID_LEN as usize];
-        if unsafe { CM_Get_Device_IDW(node, id.as_mut_ptr(), MAX_DEVICE_ID_LEN, 0) } != CR_SUCCESS {
-            break;
-        }
-        let length = id.iter().position(|&unit| unit == 0)?;
-        let id = String::from_utf16(&id[..length]).ok()?.to_ascii_uppercase();
-        if id.starts_with("USB\\VID_")
-            && id
-                .rsplit_once('\\')
-                .is_some_and(|(hardware, _)| !hardware.contains("&MI_"))
-        {
-            return Some(id);
-        }
-        let mut parent = 0;
-        if unsafe { CM_Get_Parent(&mut parent, node, 0) } != CR_SUCCESS {
-            break;
-        }
-        node = parent;
-    }
-    None
 }
 
 #[derive(Deserialize)]
@@ -357,3 +388,6 @@ fn usbipd_state(cancelled: &dyn Fn() -> bool) -> Result<UsbipdState, String> {
     }
     serde_json::from_slice(&state).map_err(|error| format!("Could not read usbipd-win device state: {error}"))
 }
+
+#[cfg(test)]
+mod tests;

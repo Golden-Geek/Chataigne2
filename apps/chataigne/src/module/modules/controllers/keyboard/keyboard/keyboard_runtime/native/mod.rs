@@ -18,6 +18,8 @@ mod physical;
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
+mod windows_device;
+#[cfg(windows)]
 mod windows_usb;
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use global::GlobalKeyboardInputRuntime as NativeInput;

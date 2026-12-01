@@ -31,12 +31,20 @@ struct Endpoint {
     configuration: u8,
 }
 
+pub(super) enum AttachError {
+    Connect(String),
+    Setup(String),
+}
+
 impl Keyboard {
-    pub(super) fn attach(bus: &str, instance: &str, cancelled: &dyn Fn() -> bool) -> Result<Self, String> {
+    pub(super) fn attach(bus: &str, instance: &str, cancelled: &dyn Fn() -> bool) -> Result<Self, AttachError> {
         let address = SocketAddr::from((Ipv4Addr::LOCALHOST, 3240));
-        let socket = TcpStream::connect_timeout(&address, Duration::from_millis(500))
-            .map_err(|error| format!("Could not connect to the local usbipd-win service: {error}"))?;
-        Self::attach_socket(socket, bus, instance, cancelled)
+        let socket = TcpStream::connect_timeout(&address, Duration::from_millis(500)).map_err(|error| {
+            AttachError::Connect(format!("Could not connect to the local usbipd-win service: {error}"))
+        })?;
+        // Once import starts, Windows may have handed over the device even if setup fails.
+        // The caller must not keep re-importing the same device on a timer.
+        Self::attach_socket(socket, bus, instance, cancelled).map_err(AttachError::Setup)
     }
 
     fn attach_socket(
@@ -91,9 +99,14 @@ impl Keyboard {
         if keyboard.control(0x80, 6, 0x0200, 0, &mut config, cancelled)? != length {
             return Err("The USB keyboard configuration is incomplete.".into());
         }
-        let endpoint = keyboard_endpoint(&config).ok_or("Windows capture requires a dedicated USB boot keyboard.")?;
-        keyboard.control(0, 9, endpoint.configuration.into(), 0, &mut [], cancelled)?;
-        keyboard.control(0x21, 0x0b, 0, endpoint.interface.into(), &mut [], cancelled)?;
+        let endpoint =
+            keyboard_endpoint(&config).ok_or("The selected USB device has no supported boot-keyboard interface.")?;
+        keyboard
+            .control(0, 9, endpoint.configuration.into(), 0, &mut [], cancelled)
+            .map_err(|error| format!("Could not configure the USB keyboard: {error}"))?;
+        keyboard
+            .control(0x21, 0x0b, 0, endpoint.interface.into(), &mut [], cancelled)
+            .map_err(|error| format!("Could not set USB keyboard boot protocol: {error}"))?;
         keyboard.endpoint = endpoint;
         if cancelled() {
             return Err("USB keyboard capture cancelled.".into());
@@ -268,10 +281,16 @@ fn response_length(header: &[u8], sequence: u32, limit: usize) -> Result<usize, 
 
 fn keyboard_endpoint(config: &[u8]) -> Option<Endpoint> {
     let header = config.get(..9)?;
-    if header[0] != 9 || header[1] != 2 || header[4] != 1 || header[5] == 0 {
+    if header[0] != 9
+        || header[1] != 2
+        || header[5] == 0
+        || config.len() != usize::from(u16::from_le_bytes([header[2], header[3]]))
+    {
         return None;
     }
-    let mut interface = None;
+    let mut interfaces = BTreeSet::new();
+    let mut keyboard_interface = None;
+    let mut in_keyboard_interface = false;
     let mut endpoint = None;
     let mut offset = 9;
     while offset < config.len() {
@@ -279,18 +298,27 @@ fn keyboard_endpoint(config: &[u8]) -> Option<Endpoint> {
         let descriptor = config.get(offset..offset + length)?;
         match *descriptor.get(1)? {
             4 => {
-                if descriptor.len() < 9 || interface.is_some() || descriptor[3] != 0 || descriptor[5..8] != [3, 1, 1] {
+                if descriptor.len() < 9 || descriptor[3] != 0 || !interfaces.insert(descriptor[2]) {
                     return None;
                 }
-                interface = Some(descriptor[2]);
+                in_keyboard_interface = match descriptor[5..8] {
+                    [3, 1, 1] if keyboard_interface.is_none() => {
+                        keyboard_interface = Some(descriptor[2]);
+                        true
+                    }
+                    // Windows already confirmed that all HID collections on this USB device
+                    // belong to the keyboard. Leave the media/system endpoints unused.
+                    [3, 0, 0] => false,
+                    _ => return None,
+                };
             }
-            5 if descriptor.len() >= 7 && descriptor[2] & 0x80 != 0 && descriptor[3] & 3 == 3 => {
+            5 if in_keyboard_interface
+                && descriptor.len() >= 7
+                && descriptor[2] & 0x80 != 0
+                && descriptor[3] & 3 == 3 =>
+            {
                 let packet_size = u16::from_le_bytes([descriptor[4], descriptor[5]]) & 0x07ff;
-                if interface.is_none()
-                    || endpoint.is_some()
-                    || descriptor[2] & 0x0f == 0
-                    || packet_size < INTERRUPT_REPORT_SIZE as u16
-                {
+                if endpoint.is_some() || descriptor[2] & 0x0f == 0 || packet_size < INTERRUPT_REPORT_SIZE as u16 {
                     return None;
                 }
                 endpoint = Some(descriptor[2] & 0x0f);
@@ -299,8 +327,11 @@ fn keyboard_endpoint(config: &[u8]) -> Option<Endpoint> {
         }
         offset += length;
     }
+    if interfaces.len() != usize::from(header[4]) {
+        return None;
+    }
     Some(Endpoint {
-        interface: interface?,
+        interface: keyboard_interface?,
         address: endpoint?,
         configuration: header[5],
     })

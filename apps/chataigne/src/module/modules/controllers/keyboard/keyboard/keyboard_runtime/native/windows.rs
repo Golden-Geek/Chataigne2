@@ -595,6 +595,9 @@ fn describe_keyboard_label(path: &str, handle: HANDLE) -> String {
     if upper.contains("RDP_KBD") {
         return "Remote Desktop Keyboard".to_string();
     }
+    if let Some(label) = super::windows_device::keyboard_name(path) {
+        return label;
+    }
     if let Some((vendor, product)) = parse_vid_pid(upper.as_str()) {
         return format!("Keyboard VID {vendor} PID {product}");
     }

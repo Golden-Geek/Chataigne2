@@ -7,17 +7,27 @@ const BOOT_CONFIG: [u8; 25] = [
     7, 5, 0x81, 3, 8, 0, 10, // Interrupt input endpoint
 ];
 
+const KEYBOARD_WITH_MEDIA_CONFIG: [u8; 41] = [
+    9, 2, 41, 0, 2, 1, 0, 0x80, 50, // Configuration
+    9, 4, 0, 0, 1, 3, 1, 1, 0, // Boot keyboard interface
+    7, 5, 0x81, 3, 8, 0, 10, // Keyboard interrupt endpoint
+    9, 4, 1, 0, 1, 3, 0, 0, 0, // Media and system controls
+    7, 5, 0x82, 3, 8, 0, 10, // Auxiliary interrupt endpoint
+];
+
 #[test]
-fn endpoint_requires_a_dedicated_boot_keyboard() {
+fn keyboard_endpoint_ignores_auxiliary_hid_and_rejects_a_mouse_interface() {
     let endpoint = keyboard_endpoint(&BOOT_CONFIG).unwrap();
     assert_eq!(
         (endpoint.configuration, endpoint.interface, endpoint.address),
         (1, 0, 1)
     );
 
-    let mut composite = BOOT_CONFIG;
-    composite[4] = 2;
-    assert!(keyboard_endpoint(&composite).is_none());
+    let media = keyboard_endpoint(&KEYBOARD_WITH_MEDIA_CONFIG).unwrap();
+    assert_eq!((media.configuration, media.interface, media.address), (1, 0, 1));
+    let mut with_mouse = KEYBOARD_WITH_MEDIA_CONFIG;
+    with_mouse[31..33].copy_from_slice(&[1, 2]);
+    assert!(keyboard_endpoint(&with_mouse).is_none());
     assert!(keyboard_endpoint(&BOOT_CONFIG[..24]).is_none());
     let mut wrong_class = BOOT_CONFIG;
     wrong_class[16] = 2;
@@ -60,8 +70,8 @@ fn capture_reads_only_the_attached_keyboard_and_closes_the_socket_on_drop() {
         socket.write_all(&description).unwrap();
 
         for (setup, payload) in [
-            (Some((0x80, 6)), &BOOT_CONFIG[..9]),
-            (Some((0x80, 6)), &BOOT_CONFIG[..]),
+            (Some((0x80, 6)), &KEYBOARD_WITH_MEDIA_CONFIG[..9]),
+            (Some((0x80, 6)), &KEYBOARD_WITH_MEDIA_CONFIG[..]),
             (Some((0, 9)), &[][..]),
             (Some((0x21, 0x0b)), &[][..]),
             (None, &[0, 0, 4, 0, 0, 0, 0, 0][..]),

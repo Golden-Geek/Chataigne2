@@ -112,7 +112,12 @@ Auto and the aggregate System Keyboard mode only observe input.
   the local machine. When the selected USB boot keyboard needs sharing, Chataigne requests Windows
   administrator approval and manages the temporary share. It attaches on loopback and closes the
   socket before releasing its share. Existing shares can be used without elevation and stay
-  registered. Bluetooth, built-in non-USB and composite keyboards remain available for ordinary input.
+  registered. Keyboards with auxiliary media or system controls can be captured when the
+  physical USB device exposes one boot-keyboard interface and only keyboard-related HID
+  collections. Other composite devices and non-USB keyboards remain available for ordinary input.
+  An unsuccessful handoff returns the device to Windows and reports the setup error until capture
+  is toggled. After interruption of an active session, automatic recovery requires a physical
+  disconnect and reconnect. Device labels use the HID manufacturer and product when available.
 
 Capture is owned by the native input worker. Input values and callbacks use the same path for
 ordinary and exclusive events, and the worker fences queued publications when capture settings
