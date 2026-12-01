@@ -74,6 +74,16 @@ try {
     Assert-Exists "target" $false
     Assert-Exists "node_modules" $false
     Assert-Exists "golden/target/debug/cache" $true
+
+    Add-FixtureFile "target/held-source/uncommitted.rs"
+    Add-FixtureFile "apps/chataigne/ui/build/index.html"
+    & git -C (Join-Path $fixtureRoot "target/held-source") init --quiet
+    if ($LASTEXITCODE -ne 0) { throw "Cannot initialize nested checkout fixture" }
+    if ((Invoke-Hygiene @("-Action", "Clean", "-KeepDependencies")) -ne 0) {
+        throw "Cleanup failed with a nested repository present"
+    }
+    Assert-Exists "target/held-source/uncommitted.rs" $true
+    Assert-Exists "apps/chataigne/ui/build" $false
     Write-Host "PASS hygiene: preview, tracked-file safety, nested targets, checkout and dependency preservation, audit, full reset"
 } finally {
     $resolvedFixture = [System.IO.Path]::GetFullPath($fixtureRoot)

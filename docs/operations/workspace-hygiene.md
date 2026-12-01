@@ -46,7 +46,7 @@ The audit fails when the budget is exceeded or when it finds another `target-*` 
 developer bootstrap runs this audit automatically and pins `CARGO_TARGET_DIR` to the canonical root
 directory.
 
-For routine cleanup while keeping installed npm dependencies and the prepared MapGyver video SDK:
+For routine cleanup while keeping installed npm dependencies:
 
 ```powershell
 npm run clean
@@ -58,7 +58,8 @@ This removes compiled profiles, duplicate nested Cargo targets, qualification ou
 and frontend caches. The next build recompiles Rust and regenerates frontend output. Cleanup
 uses Chataigne2's root `target` and leaves the independent `golden/` checkout and its build files alone.
 The command refuses candidate directories containing tracked files or reached through filesystem
-links. Stop project builds and running apps before cleaning. Do not create a new target directory
+links. It skips directories containing Git checkouts or unreadable contents. Stop project builds
+and running apps before cleaning. Do not create a new target directory
 for each test or investigation; reuse the root target and remove bulky captures when finished.
 An access-denied directory is reported as a cleanup failure and makes the audit incomplete;
 resolve its permissions separately before relying on the budget check. Cleanup does not change ACLs.

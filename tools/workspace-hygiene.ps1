@@ -124,6 +124,8 @@ function Get-DirectorySize {
     param([string] $Path)
 
     $bytes = [int64]0
+    $containsCheckout = $false
+    $readable = $true
     $pending = [System.Collections.Generic.Stack[System.IO.DirectoryInfo]]::new()
     $pending.Push([System.IO.DirectoryInfo]::new($Path))
     while ($pending.Count -gt 0) {
@@ -131,11 +133,15 @@ function Get-DirectorySize {
         try {
             $entries = @($directory.EnumerateFileSystemInfos())
         } catch {
+            $readable = $false
             $inspectionFailures.Add($directory.FullName)
             Write-Warning "Cannot measure $($directory.FullName): $($_.Exception.Message)"
             continue
         }
         foreach ($entry in $entries) {
+            if ($entry.Name.Equals(".git", $pathComparison)) {
+                $containsCheckout = $true
+            }
             if ($entry.Attributes -band [System.IO.FileAttributes]::ReparsePoint) { continue }
             if ($entry -is [System.IO.DirectoryInfo]) {
                 $pending.Push($entry)
@@ -144,7 +150,7 @@ function Get-DirectorySize {
             }
         }
     }
-    return $bytes
+    return [pscustomobject]@{ Bytes = $bytes; ContainsCheckout = $containsCheckout; Readable = $readable }
 }
 
 $canonicalTarget = Join-Path $repositoryRoot "target"
@@ -203,7 +209,13 @@ if (Test-Path -LiteralPath $worktreeRoot -PathType Container) {
 $rows = @()
 $totalBytes = [int64]0
 foreach ($candidate in $candidates.Values) {
-    $bytes = Get-DirectorySize -Path $candidate.Path
+    $inspection = Get-DirectorySize -Path $candidate.Path
+    $bytes = $inspection.Bytes
+    if ($candidate.Cleanable -and ($inspection.ContainsCheckout -or -not $inspection.Readable)) {
+        $candidate.Cleanable = $false
+        $reason = if ($inspection.ContainsCheckout) { "contains a Git checkout" } else { "could not be fully inspected" }
+        Write-Warning "Keeping $($candidate.RelativePath) because it $reason."
+    }
     $totalBytes += $bytes
     $rows += [pscustomobject]@{
         GiB = [math]::Round($bytes / 1GB, 3)
@@ -271,7 +283,7 @@ if ($inspectionFailures.Count -gt 0) {
     throw "Workspace audit is incomplete: $($inspectionFailures.Count) unreadable directories. Reported size is a lower bound."
 }
 if ($totalGiB -gt $MaximumGiB) {
-    throw "Generated workspace data exceeds the $MaximumGiB GiB budget. Run npm run clean to keep installed dependencies and prepared SDKs."
+    throw "Generated workspace data exceeds the $MaximumGiB GiB budget. Run npm run clean to keep installed dependencies."
 }
 
 Write-Host "PASS workspace hygiene audit"

@@ -179,8 +179,8 @@ pull-request or push events.
 
 - The root `target/` is the only Cargo output tree and also holds disposable local product-gate
   evidence. Alternate `target-*` directories are rejected.
-- `npm run clean` clears compiled output and frontend caches while keeping installed dependencies
-  and the prepared MapGyver video SDK. Stop builds/apps first; use it after large qualification runs.
+- `npm run clean` clears compiled output and frontend caches while keeping installed dependencies.
+  Stop builds/apps first and use it after large qualification runs.
 - `node_modules/` is reused only while its internal lock is at least as new as `package-lock.json`.
 - CI uses the setup-node npm cache, a stable Cargo registry cache, and sccache's content-addressed
   compiler cache. Cache identity includes the canonical toolchain manifest, target, compiler, and
