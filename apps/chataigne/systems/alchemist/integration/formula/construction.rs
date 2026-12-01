@@ -405,6 +405,7 @@ pub(super) fn config_value_parameter_for_field(
     let value = runtime_value_to_param(&default).ok()?;
     let value_decl = config_decl_id(field.id.as_str());
     let mut config_parameter = parameter(&field.label, &value_decl, value, false);
+    config_parameter.node_data_mut().meta.description.clone_from(&field.description);
     if !field.enum_options.is_empty() {
         let selected = match &field.default_value {
             RuntimeValue::String(value) => value.to_string(),
@@ -473,13 +474,15 @@ pub(super) fn config_field_trees_for_instance(
                 RuntimeValue::String(value) => value.to_string(),
                 value => runtime_value_type_id(value),
             };
-            trees.push(NodeTree::new(value_type_parameter(
+            let mut parameter = value_type_parameter(
                 &field.label,
                 &value_decl,
                 &selected_type,
                 false,
                 &type_options,
-            )));
+            );
+            parameter.node_data_mut().meta.description.clone_from(&field.description);
+            trees.push(NodeTree::new(parameter));
             continue;
         }
 

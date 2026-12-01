@@ -432,12 +432,16 @@ impl ANodeDeclaration for PrimitiveNodeDeclaration {
                             .with_description("Number of samples retained by the filter."),
                     ],
                     "damping" => vec![
-                        ANodeConfigFieldDecl::new("mass", "Mass", RuntimeValue::Float(1.0)),
-                        ANodeConfigFieldDecl::new("friction", "Friction", RuntimeValue::Float(8.0)),
+                        ANodeConfigFieldDecl::new("mass", "Mass", RuntimeValue::Float(1.0))
+                            .with_description("Inertia of the damped response. Higher mass responds more slowly to changes."),
+                        ANodeConfigFieldDecl::new("friction", "Friction", RuntimeValue::Float(8.0))
+                            .with_description("How strongly damping reduces motion in the filtered value."),
                     ],
                     _ => vec![
-                        ANodeConfigFieldDecl::new("min_cutoff", "Min Cutoff", RuntimeValue::Float(1.0)),
-                        ANodeConfigFieldDecl::new("beta", "Beta", RuntimeValue::Float(0.0)),
+                        ANodeConfigFieldDecl::new("min_cutoff", "Min Cutoff", RuntimeValue::Float(1.0))
+                            .with_description("One Euro filter cutoff at low speed, in hertz. Lower values smooth idle jitter more strongly."),
+                        ANodeConfigFieldDecl::new("beta", "Beta", RuntimeValue::Float(0.0))
+                            .with_description("How much the One Euro cutoff increases as the input moves faster."),
                     ],
                 });
                 fields
@@ -445,9 +449,10 @@ impl ANodeDeclaration for PrimitiveNodeDeclaration {
             PrimitiveNodeKind::ConvertToString => {
                 let mut fields = vec![string_format_config()];
                 match config_string(instance, "format", "decimal").as_str() {
-                    "decimal" | "time" => {
-                        fields.push(ANodeConfigFieldDecl::new("decimals", "Decimals", RuntimeValue::Int(3)))
-                    }
+                    "decimal" | "time" => fields.push(
+                        ANodeConfigFieldDecl::new("decimals", "Decimals", RuntimeValue::Int(3))
+                            .with_description("Number of digits shown after the decimal point."),
+                    ),
                     _ => {}
                 }
                 fields

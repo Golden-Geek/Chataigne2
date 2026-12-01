@@ -11,16 +11,20 @@ use golden_core::{
 #[node("sm_remap_filter", label = "Range Remap")]
 #[children(
     in_min: f64 = 0.0 (
-        label = "In Min"
+        label = "In Min",
+        description = "Input value that maps to Out Min."
     );
     in_max: f64 = 1.0 (
-        label = "In Max"
+        label = "In Max",
+        description = "Input value that maps to Out Max."
     );
     out_min: f64 = 0.0 (
-        label = "Out Min"
+        label = "Out Min",
+        description = "Output value produced at In Min."
     );
     out_max: f64 = 1.0 (
-        label = "Out Max"
+        label = "Out Max",
+        description = "Output value produced at In Max."
     );
 )]
 pub struct RangeRemapFilter {}
@@ -43,7 +47,8 @@ impl Node for RangeRemapFilter {
 #[node("sm_smoothing_filter", label = "Smoothing")]
 #[children(
     factor: f64 = 0.1 [0.0..1.0] (
-        label = "Factor"
+        label = "Factor",
+        description = "Smoothing factor for changes in the input value."
     );
 )]
 pub struct SmoothingFilter {}
@@ -84,10 +89,12 @@ impl Node for InvertFilter {
 #[node("sm_clamp_filter", label = "Clamp")]
 #[children(
     min: f64 = 0.0 (
-        label = "Min"
+        label = "Min",
+        description = "Lower limit applied to the input value."
     );
     max: f64 = 1.0 (
-        label = "Max"
+        label = "Max",
+        description = "Upper limit applied to the input value."
     );
 )]
 pub struct ClampFilter {}

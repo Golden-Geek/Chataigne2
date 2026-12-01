@@ -134,18 +134,26 @@ const ANODE_FORMULA_DIAGNOSTIC_WARNING_ID: &str = "alchemist_formula_diagnostic"
 #[children(
     source_node: NodeReference (
         label = "Source",
+        description = "ANode that produces the value carried by this connection.",
         reference_target_kind = ReferenceTargetKind::AnyNode,
         reference_allowed_node_types = vec![ANODE_NODE_TYPE.to_owned()],
         reference_allow_projections = false
     );
-    source_socket: String = String::new() (label = "Source Socket");
+    source_socket: String = String::new() (
+        label = "Source Socket",
+        description = "Output socket on the source ANode."
+    );
     target_node: NodeReference (
         label = "Target",
+        description = "ANode that receives the value carried by this connection.",
         reference_target_kind = ReferenceTargetKind::AnyNode,
         reference_allowed_node_types = vec![ANODE_NODE_TYPE.to_owned()],
         reference_allow_projections = false
     );
-    target_socket: String = String::new() (label = "Target Socket");
+    target_socket: String = String::new() (
+        label = "Target Socket",
+        description = "Input socket on the target ANode."
+    );
 )]
 pub struct AlchemistConnection {}
 
@@ -176,14 +184,20 @@ impl Node for AlchemistConnection {
 
 #[node("alchemist_formula", label = "Formula")]
 #[children(
-    is_valid: bool = false (label = "Valid", read_only = true, show_in_inspector_content = false);
+    is_valid: bool = false (
+        label = "Valid",
+        description = "Whether the formula passed validation.",
+        read_only = true, show_in_inspector_content = false
+    );
     diagnostics_json: String = String::from("[]") (
         label = "Diagnostics",
+        description = "Validation messages for the current formula graph.",
         read_only = true,
         show_in_inspector_content = false
     );
     managed_regions_json: String = String::new() (
         label = "Managed Regions Metadata",
+        description = "Stored metadata for formula regions generated and maintained by the app.",
         read_only = true,
         persist_read_only_value = true,
         show_in_inspector_content = false

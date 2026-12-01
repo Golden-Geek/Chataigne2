@@ -42,10 +42,12 @@ impl Node for AlchemistOutputSocket {
 #[children(
     position: golden_core::parameter::Vec2 = (0.0, 0.0) (
         label = "Position",
+        description = "Position of the ANode on the formula canvas.",
         show_in_inspector_content = false
     );
     size: golden_core::parameter::Vec2 = (13.0, 8.0) (
         label = "Size",
+        description = "Custom width and height of the ANode on the formula canvas.",
         enabled = false,
         can_be_disabled = true,
         show_in_inspector_content = false
@@ -234,18 +236,15 @@ impl AlchemistANode {
                         value => runtime_value_type_id(value),
                     }
                 });
-                self.ensure_parameter_node(
-                    ctx,
-                    &snapshot,
-                    config_folder,
-                    value_type_parameter(
-                        &field.label,
-                        &value_decl,
-                        &selected_type,
-                        config_read_only,
-                        &type_options,
-                    ),
+                let mut parameter = value_type_parameter(
+                    &field.label,
+                    &value_decl,
+                    &selected_type,
+                    config_read_only,
+                    &type_options,
                 );
+                parameter.node_data_mut().meta.description = field.description;
+                self.ensure_parameter_node(ctx, &snapshot, config_folder, parameter);
                 continue;
             }
             let value_type = if field.editor.as_deref() == Some("runtime_value") {
@@ -279,6 +278,7 @@ impl AlchemistANode {
             };
             if let Ok(value) = runtime_value_to_param(&default) {
                 let mut config_parameter = parameter(&field.label, &value_decl, value, config_read_only);
+                config_parameter.node_data_mut().meta.description = field.description;
                 if !field.enum_options.is_empty() {
                     let selected = child_string(&snapshot, config_folder, value_decl.as_str())
                         .or_else(|| match &field.default_value {
@@ -417,6 +417,7 @@ impl AlchemistANode {
                 ctx.replace_node(existing, parameter);
             } else if parameter.read_only {
                 let presentation = parameter.node_data().meta.presentation.clone();
+                let description = parameter.node_data().meta.description.clone();
                 let persist_read_only_value = parameter.persist_read_only_value;
                 ctx.call_node_mutation_without_snapshot(existing, move |node, _ctx| {
                     let Some(existing) = node.as_any_mut().downcast_mut::<Parameter>() else {
@@ -425,12 +426,15 @@ impl AlchemistANode {
                     existing.read_only = true;
                     existing.persist_read_only_value = persist_read_only_value;
                     existing.control_modes_enabled = false;
-                    existing.node_data_mut().meta.presentation = presentation;
+                    let meta = &mut existing.node_data_mut().meta;
+                    meta.presentation = presentation;
+                    meta.description = meta.description.take().or(description);
                     Ok(())
                 });
             } else {
                 let can_be_disabled = parameter.node_data().meta.can_be_disabled;
                 let presentation = parameter.node_data().meta.presentation.clone();
+                let description = parameter.node_data().meta.description.clone();
                 let constraints = parameter.constraints.clone();
                 let default_value = parameter.default_value.clone();
                 let fallback_value = parameter.value.clone();
@@ -446,8 +450,10 @@ impl AlchemistANode {
                     existing.read_only = read_only;
                     existing.persist_read_only_value = persist_read_only_value;
                     existing.control_modes_enabled = control_modes_enabled;
-                    existing.node_data_mut().meta.can_be_disabled = can_be_disabled;
-                    existing.node_data_mut().meta.presentation = presentation;
+                    let meta = &mut existing.node_data_mut().meta;
+                    meta.can_be_disabled = can_be_disabled;
+                    meta.presentation = presentation;
+                    meta.description = meta.description.take().or(description);
                     existing.value = existing
                         .constraints
                         .normalize(existing.value.clone())

@@ -6,8 +6,15 @@ use crate::{
     TypeVar, ValueTypeId,
 };
 
-pub(super) fn enum_config(id: &str, label: &str, default: &str, options: &[(&str, &str)]) -> ANodeConfigFieldDecl {
+pub(super) fn enum_config(
+    id: &str,
+    label: &str,
+    default: &str,
+    description: &str,
+    options: &[(&str, &str)],
+) -> ANodeConfigFieldDecl {
     ANodeConfigFieldDecl::new(id, label, RuntimeValue::String(Arc::from(default)))
+        .with_description(description)
         .with_editor("enum")
         .with_enum_options(options.iter().copied())
 }
@@ -17,6 +24,7 @@ pub(super) fn smooth_method_config() -> ANodeConfigFieldDecl {
         "method",
         "Method",
         "one_euro",
+        "Algorithm used to reduce fluctuations in the input.",
         &[
             ("one_euro", "One Euro"),
             ("sma", "SMA"),
@@ -32,6 +40,7 @@ pub(super) fn string_format_config() -> ANodeConfigFieldDecl {
         "format",
         "Format",
         "decimal",
+        "How numeric values are represented in the output text.",
         &[
             ("decimal", "Decimal"),
             ("hexadecimal", "Hexadecimal"),
@@ -46,6 +55,7 @@ pub(super) fn lfo_shape_config() -> ANodeConfigFieldDecl {
         "shape",
         "Shape",
         "sine",
+        "Waveform used for each oscillator cycle.",
         &[
             ("sine", "Sine"),
             ("triangle", "Triangle"),
@@ -61,6 +71,7 @@ pub(super) fn noise_algorithm_config() -> ANodeConfigFieldDecl {
         "algorithm",
         "Algorithm",
         "random",
+        "Algorithm used to generate noise from the input coordinates.",
         &[
             ("random", "Random"),
             ("perlin", "Perlin"),
@@ -75,16 +86,25 @@ pub(super) fn noise_algorithm_config() -> ANodeConfigFieldDecl {
 pub(super) fn noise_config_fields(algorithm: &str) -> Vec<ANodeConfigFieldDecl> {
     let mut fields = vec![
         noise_algorithm_config(),
-        ANodeConfigFieldDecl::new("seed", "Seed", RuntimeValue::Int(0)),
-        ANodeConfigFieldDecl::new("scale", "Scale", RuntimeValue::Float(1.0)),
+        ANodeConfigFieldDecl::new("seed", "Seed", RuntimeValue::Int(0))
+            .with_description("Seed that selects the generated noise pattern."),
+        ANodeConfigFieldDecl::new("scale", "Scale", RuntimeValue::Float(1.0)).with_description(
+            "Multiplier applied to the sampling coordinates. Higher values vary the noise over shorter distances.",
+        ),
     ];
     match algorithm {
         "brownian" | "fractal" => fields.extend([
-            ANodeConfigFieldDecl::new("octaves", "Octaves", RuntimeValue::Int(4)),
-            ANodeConfigFieldDecl::new("persistence", "Persistence", RuntimeValue::Float(0.5)),
-            ANodeConfigFieldDecl::new("lacunarity", "Lacunarity", RuntimeValue::Float(2.0)),
+            ANodeConfigFieldDecl::new("octaves", "Octaves", RuntimeValue::Int(4))
+                .with_description("Number of layers of noise sampled at different scales."),
+            ANodeConfigFieldDecl::new("persistence", "Persistence", RuntimeValue::Float(0.5))
+                .with_description("Multiplier for the contribution of each successive noise layer."),
+            ANodeConfigFieldDecl::new("lacunarity", "Lacunarity", RuntimeValue::Float(2.0))
+                .with_description("Frequency multiplier between successive noise layers."),
         ]),
-        "cellular" => fields.push(ANodeConfigFieldDecl::new("jitter", "Jitter", RuntimeValue::Float(1.0))),
+        "cellular" => fields.push(
+            ANodeConfigFieldDecl::new("jitter", "Jitter", RuntimeValue::Float(1.0))
+                .with_description("Amount by which the feature points are displaced from their cell centers."),
+        ),
         _ => {}
     }
     fields
@@ -95,6 +115,7 @@ pub(super) fn metronome_mode_config() -> ANodeConfigFieldDecl {
         "mode",
         "Mode",
         "bpm",
+        "Unit of Value. Choose hertz, beats per minute, or seconds per beat.",
         &[("frequency", "Frequency"), ("bpm", "BPM"), ("time", "Time")],
     )
 }
@@ -104,6 +125,7 @@ pub(super) fn color_mode_config() -> ANodeConfigFieldDecl {
         "mode",
         "Mode",
         "rgba",
+        "Color model used to interpret the components.",
         &[("rgba", "RGBA"), ("hsva", "HSVA"), ("hsla", "HSLA"), ("cmyka", "CMYK")],
     )
 }

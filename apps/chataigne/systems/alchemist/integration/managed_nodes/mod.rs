@@ -283,15 +283,18 @@ fn locked_manager_permissions() -> NodeUserPermissions {
 #[children(
     operator: golden_core::parameter::Enum = "all" (
         label = "Operator",
+        description = "Rule used to combine the validity of the child conditions.",
         show_in_inspector_content = false,
         enum_options = ["all", "any", "none", "at_least", "exactly"]
     );
     operator_count: f64 = 1.0 (
         label = "Count",
+        description = "Number of valid child conditions required by At Least or Exactly.",
         show_in_inspector_content = false
     );
     valid: bool = false (
         label = "Valid",
+        description = "Whether the enabled child conditions satisfy the selected operator.",
         read_only = true,
         show_in_inspector_content = false
     );
@@ -423,6 +426,7 @@ impl Node for InputsManager {
 #[children(
     source: NodeReference (
         label = "Source",
+        description = "Parameter whose current value is read by this processor input.",
         reference_target_kind = ReferenceTargetKind::ParameterOnly
     );
 )]

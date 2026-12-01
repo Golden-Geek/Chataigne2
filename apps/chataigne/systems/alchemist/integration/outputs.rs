@@ -8,7 +8,8 @@ use golden_core::{
 #[node("sm_send_command_output", label = "Send Command")]
 #[children(
     target: NodeReference (
-        label = "Target Command"
+        label = "Target Command",
+        description = "Command to run when the processor fires this output."
     );
 )]
 pub struct SendCommandOutput {}

@@ -1159,6 +1159,7 @@ impl StateProcessorFolder {
 #[children(
     formula: NodeReference (
         label = "Formula",
+        description = "Alchemist formula used by this processor.",
         reference_target_kind = ReferenceTargetKind::AnyNode,
         reference_allowed_node_types = vec![FORMULA_NODE_TYPE.to_owned()],
         reference_allow_projections = false,
@@ -1166,11 +1167,13 @@ impl StateProcessorFolder {
     );
     formula_source_key: String = String::new() (
         label = "Formula Source",
+        description = "Identifier of the formula source currently resolved by the processor.",
         read_only = true,
         show_in_inspector_content = false
     );
     convert_to_formula: ParamValue = ParamValue::Trigger() (
         label = "Convert to Formula",
+        description = "Convert this processor's current configuration into an editable Alchemist formula.",
         show_in_inspector_content = false
     );
     compression_enabled: bool = false (

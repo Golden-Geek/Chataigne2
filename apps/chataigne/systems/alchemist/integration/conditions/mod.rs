@@ -32,35 +32,42 @@ macro_rules! leaf_condition_init {
 #[children(
     valid: bool = false (
         label = "Valid",
+        description = "Current result of this condition after applying its delays and toggle mode.",
         read_only = true,
         show_in_inspector_content = false
     );
     toggle_mode: bool = false (
         label = "Toggle Mode",
+        description = "Latch the condition result and flip it whenever the condition produces a true result.",
         show_in_inspector_content = false
     );
     folder(advanced, label = "Advanced", collapsed = true) {
         validation_delay_s: f64 = 0.0 [0.0..] (
             label = "Validation Delay",
+            description = "Seconds the condition must stay true before it becomes valid.",
             widget = "time_slider"
         );
         invalidation_delay_s: f64 = 0.0 [0.0..] (
             label = "Invalidation Delay",
+            description = "Seconds the condition must stay false before it becomes invalid.",
             widget = "time_slider"
         );
     }
     source: NodeReference (
         label = "Source",
+        description = "Parameter whose value this condition evaluates.",
         reference_target_kind = golden_core::parameter::ReferenceTargetKind::ParameterOnly,
         reference_allow_projections = true
     );
     source_projection: golden_core::parameter::Enum = "none" (
         label = "Projection",
+        description = "Component of a vector or color to compare. None uses the full value.",
         show_in_inspector_content = false,
         enum_options = ["none", "x", "y", "z", "r", "g", "b", "a"]
     );
     comparator: golden_core::parameter::Enum = "equal" (
         label = "Comparator",
+        description = "Comparison used to decide whether the condition is valid.",
         show_in_inspector_content = false,
         enum_options = [
             "equal",
@@ -91,30 +98,37 @@ macro_rules! leaf_condition_init {
     );
     reference: f64 = 0.0 (
         label = "Reference",
+        description = "Numeric value to compare against. Between and Outside use it as the lower endpoint.",
         show_in_inspector_content = false
     );
     reference_max: f64 = 1.0 (
         label = "Reference Max",
+        description = "Upper endpoint for Between and Outside comparisons.",
         show_in_inspector_content = false
     );
     reference_bool: bool = true (
         label = "Reference (Boolean)",
+        description = "Boolean value to compare against.",
         show_in_inspector_content = false
     );
     reference_string: String = String::new() (
         label = "Reference (String)",
+        description = "Text or pattern to compare against, depending on the selected comparison.",
         show_in_inspector_content = false
     );
     reference_vec2: ParamValue = ParamValue::Vec2(0.0, 0.0) (
         label = "Reference (Vec2)",
+        description = "Two-dimensional vector to compare against.",
         show_in_inspector_content = false
     );
     reference_vec3: ParamValue = ParamValue::Vec3(0.0, 0.0, 0.0) (
         label = "Reference (Vec3)",
+        description = "Three-dimensional vector to compare against.",
         show_in_inspector_content = false
     );
     reference_color: ParamValue = ParamValue::Color(0.0, 0.0, 0.0, 1.0) (
         label = "Reference (Color)",
+        description = "Color to compare against.",
         show_in_inspector_content = false
     );
 )]
@@ -131,22 +145,28 @@ impl Node for InputValueCondition {
 #[node("sm_input_node_condition", label = "Input Node")]
 #[children(
     toggle_mode: bool = false (
-        label = "Toggle Mode"
+        label = "Toggle Mode",
+        description = "Latch the condition result and flip it whenever the condition produces a true result."
     );
     validation_delay_s: f64 = 0.0 (
-        label = "Validation Delay (s)"
+        label = "Validation Delay (s)",
+        description = "Seconds the condition must stay true before it becomes valid."
     );
     invalidation_delay_s: f64 = 0.0 (
-        label = "Invalidation Delay (s)"
+        label = "Invalidation Delay (s)",
+        description = "Seconds the condition must stay false before it becomes invalid."
     );
     provider_node: NodeReference (
-        label = "Node"
+        label = "Node",
+        description = "Node that provides the value evaluated by this condition."
     );
     endpoint_id: String = String::new() (
-        label = "Endpoint"
+        label = "Endpoint",
+        description = "Value endpoint to read from the selected node."
     );
     comparator: golden_core::parameter::Enum = "equal" (
         label = "Comparator",
+        description = "Comparison used to decide whether the condition is valid.",
         enum_options = [
             "equal",
             "not_equal",
@@ -177,29 +197,36 @@ impl Node for InputValueCondition {
         ]
     );
     reference: f64 = 0.0 (
-        label = "Reference"
+        label = "Reference",
+        description = "Numeric value to compare against. Between and Outside use it as the lower endpoint."
     );
     reference_max: f64 = 1.0 (
-        label = "Reference Max"
+        label = "Reference Max",
+        description = "Upper endpoint for Between and Outside comparisons."
     );
     reference_string: String = String::new() (
         label = "Reference (String)",
+        description = "Text or pattern to compare against, depending on the selected comparison.",
         show_in_inspector_content = false
     );
     reference_bool: bool = true (
         label = "Reference (Boolean)",
+        description = "Boolean value to compare against.",
         show_in_inspector_content = false
     );
     reference_vec2: ParamValue = ParamValue::Vec2(0.0, 0.0) (
         label = "Reference (Vec2)",
+        description = "Two-dimensional vector to compare against.",
         show_in_inspector_content = false
     );
     reference_vec3: ParamValue = ParamValue::Vec3(0.0, 0.0, 0.0) (
         label = "Reference (Vec3)",
+        description = "Three-dimensional vector to compare against.",
         show_in_inspector_content = false
     );
     reference_color: ParamValue = ParamValue::Color(0.0, 0.0, 0.0, 1.0) (
         label = "Reference (Color)",
+        description = "Color to compare against.",
         show_in_inspector_content = false
     );
 )]
@@ -217,16 +244,20 @@ impl Node for InputNodeCondition {
 #[node("sm_script_condition", label = "Script")]
 #[children(
     toggle_mode: bool = false (
-        label = "Toggle Mode"
+        label = "Toggle Mode",
+        description = "Latch the condition result and flip it whenever the condition produces a true result."
     );
     validation_delay_s: f64 = 0.0 (
-        label = "Validation Delay (s)"
+        label = "Validation Delay (s)",
+        description = "Seconds the condition must stay true before it becomes valid."
     );
     invalidation_delay_s: f64 = 0.0 (
-        label = "Invalidation Delay (s)"
+        label = "Invalidation Delay (s)",
+        description = "Seconds the condition must stay false before it becomes invalid."
     );
     script: String = String::new() (
         label = "Script",
+        description = "Script that determines whether this condition is valid.",
         show_in_inspector_content = false
     );
 )]
@@ -243,22 +274,27 @@ impl Node for ScriptCondition {
 #[node("sm_condition_group", label = "Condition Group")]
 #[children(
     toggle_mode: bool = false (
-        label = "Toggle Mode"
+        label = "Toggle Mode",
+        description = "Latch the condition result and flip it whenever the condition produces a true result."
     );
     operator: golden_core::parameter::Enum = "all" (
         label = "Operator",
+        description = "Rule used to combine the validity of the child conditions.",
         show_in_inspector_content = false,
         enum_options = ["all", "any", "none", "at_least", "exactly"]
     );
     operator_count: f64 = 1.0 (
         label = "Count",
+        description = "Number of valid child conditions required by At Least or Exactly.",
         show_in_inspector_content = false
     );
     validation_delay_s: f64 = 0.0 (
-        label = "Validation Delay (s)"
+        label = "Validation Delay (s)",
+        description = "Seconds the condition must stay true before it becomes valid."
     );
     invalidation_delay_s: f64 = 0.0 (
-        label = "Invalidation Delay (s)"
+        label = "Invalidation Delay (s)",
+        description = "Seconds the condition must stay false before it becomes invalid."
     );
 )]
 pub struct ConditionGroup {}

@@ -219,6 +219,7 @@ impl Node for AlchemistPropertyFolder {
 #[children(
     role: golden_core::parameter::Enum = "condition" (
         label = "Role",
+        description = "Role that determines how this group of properties is used in the formula.",
         enum_options = [
             "condition",
             "filter",
@@ -229,7 +230,8 @@ impl Node for AlchemistPropertyFolder {
         show_in_inspector_content = false
     );
     exposed: bool = true (
-        label = "Exposed"
+        label = "Exposed",
+        description = "Show this group on the processor when it uses this formula."
     );
 )]
 pub struct AlchemistPropertyManager {}
@@ -340,11 +342,13 @@ impl AlchemistPropertyManager {
 #[children(
     property_type: String = String::from("float") (
         label = "Parameter Type",
+        description = "Value type of this formula property.",
         read_only = true,
         show_in_inspector_content = false
     );
     exposed: bool = true (
-        label = "Exposed"
+        label = "Exposed",
+        description = "Show this property on the processor when it uses this formula."
     );
 )]
 pub struct AlchemistProperty {}

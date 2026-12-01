@@ -8,7 +8,8 @@ use golden_core::{
 #[node("sm_send_command_consequence", label = "Send Command")]
 #[children(
     target: NodeReference (
-        label = "Target Command"
+        label = "Target Command",
+        description = "Command to run when this consequence is triggered."
     );
 )]
 pub struct SendCommandConsequence {}
@@ -29,10 +30,12 @@ impl Node for SendCommandConsequence {
 #[children(
     target: NodeReference (
         label = "Target Parameter",
+        description = "Parameter to update when this consequence is triggered.",
         reference_target_kind = golden_core::parameter::ReferenceTargetKind::ParameterOnly
     );
     value: f64 = 0.0 (
-        label = "Value"
+        label = "Value",
+        description = "Numeric value written to the target parameter."
     );
 )]
 pub struct SetValueConsequence {}
