@@ -69,8 +69,8 @@ fn reenable_initializes_latest_authored_look_and_idle_actor_remains_passive() {
         },
     });
     engine.apply_edits().unwrap();
-    let output = base(&mut engine, id).output_frame.id();
-    set(&mut engine, output, ParamValue::Bytes(vec![19, 20]));
+    set_levels(&mut engine, id, &[19, 20]);
+    turn(&mut engine);
     engine.edits.push(Edit::PatchMeta {
         node: id,
         patch: NodeMetaPatch {
@@ -86,7 +86,7 @@ fn reenable_initializes_latest_authored_look_and_idle_actor_remains_passive() {
             .is_some_and(DmxTransportHandle::is_ready)
     });
     settle(&mut engine, id);
-    assert_eq!(receive(&destination), vec![19, 20]);
+    assert_eq!(&receive(&destination)[..2], &[19, 20]);
     for _ in 0..100 {
         turn(&mut engine);
         assert_eq!(engine.tick_stats().wake_callbacks_fired, 0);
@@ -101,7 +101,7 @@ fn reopening_a_saved_module_publishes_its_authored_look_without_an_old_invocatio
     let (mut engine, id) = fixture(&destination);
     script(&mut engine, id, "[61,62]");
     settle(&mut engine, id);
-    assert_eq!(receive(&destination), vec![61, 62]);
+    assert_eq!(&receive(&destination)[..2], &[61, 62]);
     let uuid = base(&mut engine, id).node_data().meta.uuid;
     base(&mut engine, id).stop_transport();
     let json = golden_core::app::to_sparse_project_json_pretty(&engine).unwrap();
@@ -120,7 +120,7 @@ fn reopening_a_saved_module_publishes_its_authored_look_without_an_old_invocatio
             .is_some_and(DmxTransportHandle::is_ready)
     });
     settle(&mut loaded, id);
-    assert_eq!(receive(&destination), vec![61, 62]);
+    assert_eq!(&receive(&destination)[..2], &[61, 62]);
     assert!(base(&mut loaded, id).pending_sends.is_empty());
     assert!(!base(&mut loaded, id).has_pending_output());
     base(&mut loaded, id).stop_transport();
@@ -155,8 +155,8 @@ fn an_old_inflight_receipt_cannot_suppress_new_authored_initialization() {
         },
     });
     engine.apply_edits().unwrap();
-    let output = base(&mut engine, id).output_frame.id();
-    set(&mut engine, output, ParamValue::Bytes(vec![9, 10]));
+    set_levels(&mut engine, id, &[9, 10]);
+    turn(&mut engine);
     engine.edits.push(Edit::PatchMeta {
         node: id,
         patch: NodeMetaPatch {
@@ -172,14 +172,19 @@ fn an_old_inflight_receipt_cannot_suppress_new_authored_initialization() {
             .is_some_and(DmxTransportHandle::is_ready)
     });
     // The old provider is still blocked; its receipt must remain truthful and distinct.
-    pump(&mut engine, |engine| base(engine, id).output_slots == vec![9, 10]);
-    assert_eq!(receive(&destination), vec![9, 10]);
+    pump(&mut engine, |engine| {
+        base(engine, id)
+            .output_slots
+            .get(&1)
+            .is_some_and(|slots| slots.starts_with(&[9, 10]))
+    });
+    assert_eq!(&receive(&destination)[..2], &[9, 10]);
     assert_eq!(old.status(), SendStatus::Pending);
     release.send(()).unwrap();
     assert!(lifetimes.wait_for_idle(Duration::from_secs(1)));
     settle(&mut engine, id);
     assert_eq!(old.status(), SendStatus::Sent);
-    assert_eq!(base(&mut engine, id).output_frame.get_ref().as_slice(), &[9, 10]);
+    assert_eq!(&levels(&engine, id, 1)[..2], &[9, 10]);
     base(&mut engine, id).stop_transport();
 }
 
@@ -216,7 +221,7 @@ fn blocked_loopback_input() -> (UdpSocket, AppEngine, NodeId) {
         .dispatch_inbox(golden_core::process_ctx::ExecutionPhase::EngineTick)
         .unwrap();
     engine.apply_edits().unwrap();
-    let config = base(&mut engine, id).transport_config().unwrap();
+    let config = base(&mut engine, id).transport_config().unwrap().unwrap();
     assert_eq!(
         SocketAddr::new(config.bind_ip, config.listen_port),
         blocker.local_addr().unwrap()

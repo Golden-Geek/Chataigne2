@@ -1,19 +1,33 @@
 use super::*;
 use golden_core::events::EventKind;
 
-impl DmxModuleBase {
+impl DmxModule {
+    fn authored_frame_target(&self) -> Option<(u16, bool)> {
+        let transport = self.transport.as_ref().filter(|transport| transport.is_ready())?;
+        let config = self.last_transport_config.as_ref().filter(|config| config.can_send())?;
+        if let Some(universe) = config.universes().find(|number| self.dirty_channels.contains(number)) {
+            return Some((universe, true));
+        }
+        transport.initial_look_universe().map(|universe| (universe, false))
+    }
+
     pub(in super::super) fn initial_output_needs_snapshot(&self) -> bool {
-        self.transport
-            .as_ref()
-            .is_some_and(DmxTransportHandle::needs_initial_look)
-            && self.outgoing.retry_at.is_none_or(|at| Instant::now() >= at)
+        self.authored_frame_target().is_some() && self.outgoing.retry_at.is_none_or(|at| Instant::now() >= at)
     }
 
     pub(in super::super) fn service_initial_output(&mut self, ctx: &mut ProcessCtx) {
         if !self.initial_output_needs_snapshot() {
             return;
         }
-        if self.outgoing.pending.iter().any(|pending| pending.source.is_live()) {
+        let Some((universe, dirty)) = self.authored_frame_target() else {
+            return;
+        };
+        if self
+            .outgoing
+            .pending
+            .iter()
+            .any(|pending| pending.source.universe == universe && pending.source.is_live())
+        {
             // Wait for current intent to admit or reject. Its native admission consumes
             // initialization; receipts from a retired lifetime cannot consume this one.
             return;
@@ -22,31 +36,34 @@ impl DmxModuleBase {
             self.request_service();
             return;
         };
-        let value = snapshot
-            .node(self.output_frame.id())
-            .and_then(|node| node.param_value.as_ref());
-        let Some(ParamValue::Bytes(slots)) = value else {
-            self.transport.as_ref().unwrap().finish_initial_look();
-            self.set_transport_warning(ctx, "DMX initial output requires a byte array");
+        let transport = self.transport.as_ref().unwrap();
+        let Some(group) = universes::group_id(&snapshot, self.id(), universe) else {
+            self.request_service();
             return;
         };
-        if slots.is_empty() {
-            self.transport.as_ref().unwrap().finish_initial_look();
+        let Some(slots) = universes::read_levels(&snapshot, group) else {
+            self.set_transport_warning(ctx, "DMX initial output channels are unavailable");
+            transport.finish_initial_look(universe);
+            self.dirty_channels.remove(&universe);
+            return;
+        };
+        if !dirty && slots.iter().all(|&level| level == 0) {
+            transport.finish_initial_look(universe);
+            if transport.initial_look_universe().is_some() {
+                self.request_service();
+            }
             return;
         }
-        if slots.len() > DMX_SLOT_COUNT {
-            self.transport.as_ref().unwrap().finish_initial_look();
-            self.set_transport_warning(ctx, "DMX initial output exceeds 512 slots");
-            return;
-        }
-        let slots = slots.clone();
         let result = (|| {
             let snapshot = snapshot.try_lease().map_err(|error| error.to_string())?;
             let producer = ctx.node_waker().map_err(|error| error.to_string())?;
-            self.capture_output(ctx, Input::Property(slots), snapshot, producer, ctx.time)
+            self.capture_output(ctx, Input::Property(slots), snapshot, producer, ctx.time, universe)
         })();
         match result {
-            Ok(()) => self.transport.as_ref().unwrap().finish_initial_look(),
+            Ok(()) => {
+                self.dirty_channels.remove(&universe);
+                self.transport.as_ref().unwrap().finish_initial_look(universe);
+            }
             Err(error) => {
                 self.set_transport_warning(ctx, &error);
                 let delay = Duration::from_millis(250);
@@ -65,6 +82,7 @@ impl DmxModuleBase {
         snapshot: RetainedPayload<ProcessTreeSnapshot>,
         producer: NodeWaker,
         time: EngineTime,
+        target: u16,
     ) -> Result<(), String> {
         if !self.node_data().effective_enabled || self.outgoing.pending.len() + self.pending_sends.len() >= LIMIT {
             return Err("DMX module is disabled or its 64 pending outputs are occupied".into());
@@ -74,14 +92,23 @@ impl DmxModuleBase {
             .as_ref()
             .filter(|transport| transport.is_ready())
             .ok_or("DMX endpoint is opening or stopped; request was not admitted")?;
+        let config = self
+            .last_transport_config
+            .as_ref()
+            .ok_or("DMX endpoint configuration is absent")?;
+        if !config.can_send() {
+            return Err("USB DMX is configured for input".into());
+        }
         let session = transport.source_guard().ok_or("DMX session retired")?;
         let key = Key::capture(&snapshot, self.id()).ok_or("DMX source configuration is absent")?;
         let parameters = snapshot
             .find_child_by_decl_id(self.id(), "parameters")
             .ok_or("Missing DMX parameters")?;
-        let output_id = snapshot
-            .find_child_by_decl_id(parameters, "output_frame")
-            .ok_or("Missing DMX output")?;
+        let universe = if target == 0 { config.universe } else { target };
+        if !config.universes().any(|number| number == universe) {
+            return Err(format!("DMX universe {universe} is not configured"));
+        }
+        let output_id = universes::group_id(&snapshot, self.id(), universe).ok_or("Missing DMX channel group")?;
         let output = (
             output_id,
             snapshot
@@ -96,10 +123,9 @@ impl DmxModuleBase {
                 }
             })
         };
-        let universe = int("universe")
-            .and_then(|value| u16::try_from(value).ok())
-            .ok_or("Invalid DMX universe")?;
-        let priority = if matches!(input, Input::Property(_)) && ctx.current_event().is_some() {
+        let priority = if config.protocol != DmxProtocol::Sacn {
+            Some(100)
+        } else if matches!(input, Input::Channel { .. }) && ctx.current_event().is_some() {
             // Inbox snapshots and bound handles contain the latest state. The first
             // later priority occurrence owns the value in effect for this frame.
             ctx.events
@@ -118,8 +144,8 @@ impl DmxModuleBase {
         }
         .and_then(|value| u8::try_from(value).ok())
         .ok_or("Invalid DMX priority")?;
-        if universe == 0 || universe > self.protocol.maximum_universe() || priority > 200 {
-            return Err("DMX universe or priority is outside the protocol's range".into());
+        if priority > 200 {
+            return Err("DMX priority is outside 0..=200".into());
         }
         let scratch = match &input {
             Input::Command(invocation) => 3 * invocation.override_weight,
@@ -173,9 +199,10 @@ impl DmxModuleBase {
             .copied()
             .find(|candidate| *candidate == method)?;
         Some((|| {
+            let universe = decode::script_universe(method, args)?;
             let args = ctx.capture_script_args(args).map_err(str::to_owned)?;
-            if args.len() > 2 || args.retained_bytes() > 64 * 1024 {
-                return Err("DMX scripts accept at most two arguments / 64 KiB retained input".into());
+            if args.retained_bytes() > 64 * 1024 {
+                return Err("DMX scripts accept at most 64 KiB retained input".into());
             }
             let snapshot = ctx
                 .tree_snapshot_arc()
@@ -183,36 +210,66 @@ impl DmxModuleBase {
                 .try_lease()
                 .map_err(|error| error.to_string())?;
             let producer = ctx.node_waker().map_err(|error| error.to_string())?;
-            self.capture_output(ctx, Input::Script { method, args }, snapshot, producer, ctx.time)
+            self.capture_output(
+                ctx,
+                Input::Script { method, args },
+                snapshot,
+                producer,
+                ctx.time,
+                universe,
+            )
         })())
     }
 
-    pub(in super::super) fn capture_property_output(&mut self, ctx: &mut ProcessCtx) -> Result<(), String> {
+    pub(in super::super) fn capture_channel_change(
+        &mut self,
+        ctx: &mut ProcessCtx,
+        universe: u16,
+        channel: u16,
+    ) -> Result<(), String> {
         let Some(event) = ctx.current_event() else {
             return Ok(());
         };
         let EventKind::ParamChanged {
-            new_value: ParamValue::Bytes(slots),
+            new_value: ParamValue::Int(level),
+            source,
             ..
         } = &event.kind
         else {
             return Ok(());
         };
-        if slots.len() > DMX_SLOT_COUNT {
-            return Err("DMX frame exceeds 512 slots".into());
+        if *source == Some(self.id())
+            || !self.node_data().effective_enabled
+            || (self.protocol() == DmxProtocol::Usb && self.usb_receiving())
+            || !self
+                .active_universes
+                .as_ref()
+                .is_ok_and(|numbers| numbers.contains(&universe))
+        {
+            return Ok(());
         }
         let time = event.time;
-        // The event owns this occurrence. A later edit may already be visible in
-        // the snapshot; copying that value would lose an accepted frame change.
-        let slots = slots.clone();
+        let level = u8::try_from(*level).map_err(|_| "DMX channel level exceeds 0..=255")?;
         let snapshot = ctx
             .tree_snapshot_arc()
             .ok_or("Missing DMX property snapshot")?
             .try_lease()
             .map_err(|error| error.to_string())?;
         let producer = ctx.node_waker().map_err(|error| error.to_string())?;
-        self.outgoing.projection = None;
-        self.capture_output(ctx, Input::Property(slots), snapshot, producer, time)
+        self.outgoing.projection.remove(&universe);
+        let result = self.capture_output(
+            ctx,
+            Input::Channel { channel, level },
+            snapshot,
+            producer,
+            time,
+            universe,
+        );
+        if result.is_err() {
+            self.dirty_channels.insert(universe);
+            self.request_service();
+        }
+        result
     }
 
     pub(in super::super) fn capture_priority_output(&mut self, ctx: &mut ProcessCtx) -> Result<(), String> {
@@ -248,16 +305,29 @@ impl DmxModuleBase {
             .try_lease()
             .map_err(|error| error.to_string())?;
         let producer = ctx.node_waker().map_err(|error| error.to_string())?;
-        self.capture_output(
-            ctx,
-            Input::Priority {
-                value: priority,
-                previous,
-            },
-            snapshot,
-            producer,
-            time,
-        )
+        let universes: Vec<_> = self
+            .last_transport_config
+            .as_ref()
+            .into_iter()
+            .flat_map(DmxTransportConfig::universes)
+            .collect();
+        if self.outgoing.pending.len() + self.pending_sends.len() + universes.len() > LIMIT {
+            return Err("DMX priority change exceeds the pending output capacity".into());
+        }
+        for universe in universes {
+            self.capture_output(
+                ctx,
+                Input::Priority {
+                    value: priority,
+                    previous,
+                },
+                snapshot.clone(),
+                producer.clone(),
+                time,
+                universe,
+            )?;
+        }
+        Ok(())
     }
 
     pub(in super::super) fn service_output(&mut self, ctx: &mut ProcessCtx) {
@@ -321,7 +391,9 @@ impl DmxModuleBase {
                     .pending
                     .iter()
                     .find_map(|pending| match pending.source.input {
-                        Input::Priority { previous, .. } => Some(previous),
+                        Input::Priority { previous, .. } if pending.source.universe == source.universe => {
+                            Some(previous)
+                        }
                         _ => None,
                     })
                     .unwrap_or(source.priority)
@@ -332,30 +404,25 @@ impl DmxModuleBase {
                 let operation = match &ready.operation {
                     Operation::Priority(priority) => {
                         let transport = self.transport.as_ref().ok_or("DMX transport retired")?;
-                        self.pending_sends
-                            .push_back(transport.send_priority(*priority, ready.clone())?);
+                        self.pending_sends.push_back(transport.send_priority(
+                            source.universe,
+                            *priority,
+                            ready.clone(),
+                        )?);
                         return Ok(());
                     }
                     Operation::Frame(operation) => operation,
                 };
                 let slots = match operation {
                     DmxCommandRequest::SetChannel { channel, value } => {
-                        let baseline = if self.outgoing.authored == Some(source.output) {
-                            &self.output_slots
-                        } else {
-                            ready.baseline.as_ref().unwrap()
-                        };
+                        let baseline = self.baseline(ready);
                         let mut frame = DmxFrame::with_metadata(source.universe, 0, priority, baseline.clone())?;
                         frame.set_channel(*channel, *value)?;
                         frame.slots
                     }
                     DmxCommandRequest::SendFrame { slots } => slots.clone(),
                     DmxCommandRequest::SetChannels { channel, slots } => {
-                        let baseline = if self.outgoing.authored == Some(source.output) {
-                            &self.output_slots
-                        } else {
-                            ready.baseline.as_ref().unwrap()
-                        };
+                        let baseline = self.baseline(ready);
                         let mut channels = baseline.clone();
                         channels.resize(DMX_SLOT_COUNT, 0);
                         let start = usize::from(*channel - 1);
@@ -368,8 +435,8 @@ impl DmxModuleBase {
                 let transport = self.transport.as_ref().ok_or("DMX transport retired")?;
                 let receipt = transport.send_prepared(frame.clone(), ready.clone())?;
                 self.pending_sends.push_back(receipt);
-                self.output_slots = frame.slots;
-                self.outgoing.authored = Some(source.output);
+                self.output_slots.insert(source.universe, frame.slots);
+                self.outgoing.authored.insert(source.universe, source.output);
                 Ok::<_, String>(())
             })();
             if let Err(error) = result {
@@ -386,22 +453,44 @@ impl DmxModuleBase {
                 self.set_transport_warning(ctx, &error);
                 continue;
             }
-            if matches!(ready.operation, Operation::Frame(_)) {
-                self.outgoing.reflect = (!matches!(source.input, Input::Property(_))).then(|| ready.clone());
+            if matches!(ready.operation, Operation::Frame(_)) && !matches!(source.input, Input::Property(_)) {
+                self.outgoing.reflect.insert(source.universe, ready.clone());
             }
         }
         if self.outgoing.pending.is_empty() {
-            self.reflect_output(ctx, &snapshot);
+            for (universe, ready) in std::mem::take(&mut self.outgoing.reflect) {
+                self.reflect_output(ctx, &snapshot, universe, ready);
+            }
         } else {
             self.request_service();
         }
     }
 
-    fn reflect_output(&mut self, ctx: &mut ProcessCtx, snapshot: &ProcessTreeSnapshot) {
-        // A rejected trailing operation must not hide the final admitted frame.
-        let Some(ready) = self.outgoing.reflect.take() else {
-            return;
-        };
+    fn baseline<'a>(&'a self, ready: &'a Prepared) -> &'a Vec<u8> {
+        let source = &ready.source;
+        if self.outgoing.authored.get(&source.universe) == Some(&source.output)
+            || matches!(source.input, Input::Channel { .. })
+        {
+            if let Some(slots) = self.output_slots.get(&source.universe) {
+                return slots;
+            }
+        }
+        ready.baseline.as_ref().expect("prepared channel change has a baseline")
+    }
+
+    pub(in super::super) fn invalidate_output_baseline(&mut self, universe: u16) {
+        self.outgoing.authored.remove(&universe);
+        self.outgoing.projection.remove(&universe);
+        self.output_slots.remove(&universe);
+    }
+
+    fn reflect_output(
+        &mut self,
+        ctx: &mut ProcessCtx,
+        snapshot: &ProcessTreeSnapshot,
+        universe: u16,
+        ready: RetainedPayload<Prepared>,
+    ) {
         let source = &ready.source;
         if source.rejection(snapshot).is_some() {
             return;
@@ -409,26 +498,32 @@ impl DmxModuleBase {
         let current = snapshot
             .subtree_revision(source.output.0)
             .map(|revision| (source.output.0, revision));
-        let current_value = snapshot
-            .node(source.output.0)
-            .and_then(|node| node.param_value.as_ref());
-        let own_projection =
-            matches!(current_value, Some(ParamValue::Bytes(slots)) if self.outgoing.projection.as_ref() == Some(slots));
-        if current != Some(source.output) && !own_projection {
-            return;
+        if current != Some(source.output) {
+            let own_projection = self.outgoing.projection.get(&universe).is_some_and(|projected| {
+                universes::read_levels(snapshot, source.output.0).is_some_and(|levels| {
+                    levels
+                        .iter()
+                        .enumerate()
+                        .all(|(index, level)| *level == projected.get(index).copied().unwrap_or_default())
+                })
+            });
+            if !own_projection {
+                return;
+            }
         }
         use golden_core::edit::{Edit, EditPreconditions, NodeReadGuard};
-        let mut guards = Vec::with_capacity(7);
+        let mut guards = Vec::with_capacity(2 + source.key.configuration.len());
         guards.push(NodeReadGuard::capture_structure(snapshot, self.id()).unwrap());
-        guards.push(NodeReadGuard::capture(snapshot, source.output.0).unwrap());
-        for (id, _) in source.key.configuration.iter().flatten() {
-            guards.push(NodeReadGuard::capture(snapshot, *id).unwrap());
+        guards.push(NodeReadGuard::capture_subtree(snapshot, source.output.0).unwrap());
+        for (id, _) in &source.key.configuration {
+            guards.push(NodeReadGuard::capture_subtree(snapshot, *id).unwrap());
         }
         ctx.edits.push(Edit::CheckPreconditions {
             preconditions: EditPreconditions::new(guards, vec![source.session.clone()]).unwrap(),
         });
-        self.persist_output_slots(ctx);
-        self.outgoing.projection = Some(self.output_slots.clone());
+        let slots = &self.output_slots[&universe];
+        universes::project_levels(ctx, snapshot, self.id(), source.output.0, slots);
+        self.outgoing.projection.insert(universe, slots.clone());
         ctx.edits.retain_payload(ready);
     }
 
@@ -449,5 +544,6 @@ impl DmxModuleBase {
             ));
         }
         self.outgoing = Outgoing::default();
+        self.output_slots.clear();
     }
 }

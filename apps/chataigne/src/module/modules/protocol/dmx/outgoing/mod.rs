@@ -32,27 +32,14 @@ pub(super) type FrameRevision = (NodeId, SubtreeRevision);
 struct Key {
     uuid: NodeUuid,
     enabled: bool,
-    configuration: [Option<FrameRevision>; 5],
+    configuration: smallvec::SmallVec<[FrameRevision; 6]>,
 }
 impl Key {
     fn capture(snapshot: &ProcessTreeSnapshot, module: NodeId) -> Option<Self> {
         let node = snapshot.node(module)?;
-        let connection = snapshot.find_child_by_decl_id(module, "connection")?;
-        let parameters = snapshot.find_child_by_decl_id(module, "parameters")?;
-        let mut configuration = [None; 5];
-        for (index, (parent, name)) in [
-            (connection, "network_interface"),
-            (connection, "receive_enabled"),
-            (connection, "listen_port"),
-            (connection, "destination"),
-            (parameters, "universe"),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            configuration[index] = snapshot
-                .find_child_by_decl_id(parent, name)
-                .and_then(|id| snapshot.subtree_revision(id).map(|revision| (id, revision)));
+        let mut configuration = smallvec::SmallVec::new();
+        for id in settings::configuration_nodes(snapshot, module)? {
+            configuration.push((id, snapshot.subtree_revision(id)?));
         }
         Some(Self {
             uuid: node.uuid,
@@ -69,6 +56,10 @@ enum Input {
         args: ScriptArguments,
     },
     Property(Vec<u8>),
+    Channel {
+        channel: u16,
+        level: u8,
+    },
     Priority {
         value: u8,
         previous: u8,
@@ -128,9 +119,9 @@ struct Pending {
 #[derive(Default)]
 pub(super) struct Outgoing {
     pending: VecDeque<Pending>,
-    authored: Option<FrameRevision>,
-    projection: Option<Vec<u8>>,
-    reflect: Option<RetainedPayload<Prepared>>,
+    authored: BTreeMap<u16, FrameRevision>,
+    projection: BTreeMap<u16, Vec<u8>>,
+    reflect: BTreeMap<u16, RetainedPayload<Prepared>>,
     retry_at: Option<Instant>,
 }
 
@@ -153,13 +144,15 @@ pub(crate) fn dispatch(ctx: &mut ProcessCtx, invocation: CapturedInvocation) -> 
     let producer = ctx.node_waker().map_err(|error| error.to_string())?;
     let time = ctx.current_event().map_or(ctx.time, |event| event.time);
     ctx.call_node_mutation_without_snapshot(invocation.module, move |node, ctx| {
-        let module = match node.get_type() {
-            "artnet_module" => &mut node.as_any_mut().downcast_mut::<ArtNetModule>().unwrap().base,
-            "sacn_module" => &mut node.as_any_mut().downcast_mut::<SacnModule>().unwrap().base,
-            _ => return Err("DMX command target is unavailable".into()),
-        };
+        let module = node
+            .as_any_mut()
+            .downcast_mut::<DmxModule>()
+            .ok_or("DMX command target is unavailable")?;
         let snapshot = invocation.snapshot.clone();
-        if let Err(error) = module.capture_output(ctx, Input::Command(invocation), snapshot, producer, time) {
+        let result = decode::command_universe(&invocation).and_then(|universe| {
+            module.capture_output(ctx, Input::Command(invocation), snapshot, producer, time, universe)
+        });
+        if let Err(error) = result {
             golden_core::logerror!(format!("DMX command was not admitted: {error}"));
             module.set_transport_warning(ctx, &error);
         }

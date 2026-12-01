@@ -1,4 +1,5 @@
 use super::super::frame::DmxFrame;
+use super::super::settings::{UsbConfig, UsbProfile};
 use super::{DmxProtocol, DmxTransportConfig};
 use artnet_protocol::{ArtCommand, Output};
 use sacn::{Cid, Priority, Source, SourceConfig, Universe, UniverseConfig, source::Route};
@@ -25,10 +26,20 @@ sacn::static_storage! {
 // 22 ms quantum is an earliest poll hint, not our configured egress ceiling.
 const DATA_INTERVAL: Duration = Duration::from_millis(23);
 const ARTNET_REFRESH: Duration = Duration::from_millis(900);
+const OPEN_DMX_INTERVAL: Duration = Duration::from_millis(33);
+const UDMX_INTERVAL: Duration = Duration::from_millis(60);
 
 enum Stream {
-    ArtNet { last: Option<DmxFrame>, sequence: u8 },
+    ArtNet {
+        last: Option<DmxFrame>,
+        sequence: u8,
+    },
     Sacn(Box<Source<SourceCapacity>>),
+    Usb {
+        last: Option<DmxFrame>,
+        interval: Duration,
+        repeat: bool,
+    },
 }
 
 /// Owns one universe's retained look and protocol clock. The caller owns all I/O and time.
@@ -52,6 +63,21 @@ impl ClockedOutput {
                 Cid::from_bytes(config.source_id),
                 "Chataigne2",
             )))),
+            DmxProtocol::Usb => {
+                let (interval, repeat) = match &config.usb {
+                    Some(UsbConfig::Serial {
+                        profile: UsbProfile::OpenDmx,
+                        ..
+                    }) => (OPEN_DMX_INTERVAL, true),
+                    Some(UsbConfig::Anyma { .. }) => (UDMX_INTERVAL, false),
+                    _ => (DATA_INTERVAL, false),
+                };
+                Stream::Usb {
+                    last: None,
+                    interval,
+                    repeat,
+                }
+            }
         };
         Self {
             stream,
@@ -74,7 +100,7 @@ impl ClockedOutput {
         &mut self,
         frame: &DmxFrame,
         now: Duration,
-        emit: &mut impl FnMut(&[u8], SocketAddr) -> Result<(), String>,
+        emit: &mut impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String>,
     ) -> Result<(), String> {
         if now < self.command_at {
             return Err("DMX command dispatched before its protocol deadline".into());
@@ -89,7 +115,7 @@ impl ClockedOutput {
     /// Stages confirmed state for a new I/O owner without bypassing the existing data clock.
     pub(super) fn restore(&mut self, frame: &DmxFrame, now: Duration) -> Result<(), String> {
         match &mut self.stream {
-            Stream::ArtNet { last, .. } => *last = Some(frame.clone()),
+            Stream::ArtNet { last, .. } | Stream::Usb { last, .. } => *last = Some(frame.clone()),
             Stream::Sacn(source) => {
                 let universe = Universe::new(frame.universe).map_err(|error| error.to_string())?;
                 let priority = Priority::new(frame.priority).map_err(|error| error.to_string())?;
@@ -119,7 +145,7 @@ impl ClockedOutput {
     pub(super) fn poll(
         &mut self,
         now: Duration,
-        emit: &mut impl FnMut(&[u8], SocketAddr) -> Result<(), String>,
+        emit: &mut impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String>,
     ) -> Result<bool, String> {
         if self.deadline().is_none_or(|deadline| now < deadline) {
             return Ok(false);
@@ -144,7 +170,7 @@ impl ClockedOutput {
                     *sequence = if *sequence == 255 { 1 } else { *sequence + 1 };
                     self.command_at = now + DATA_INTERVAL;
                     self.next_poll = Some(now + ARTNET_REFRESH);
-                    emit(&packet, destination)?;
+                    emit(&packet, Some(destination))?;
                     sent = true;
                 }
             }
@@ -168,10 +194,18 @@ impl ClockedOutput {
                     if matches!(transmission.route, Route::Universe(_)) {
                         self.command_at = now + DATA_INTERVAL;
                     }
-                    emit(transmission.data, destination)?;
+                    emit(transmission.data, Some(destination))?;
                     if matches!(transmission.route, Route::Universe(_)) {
                         sent = true;
                     }
+                }
+            }
+            Stream::Usb { last, interval, repeat } => {
+                if let Some(frame) = last {
+                    self.command_at = now + *interval;
+                    self.next_poll = repeat.then_some(self.command_at);
+                    emit(&frame.slots, None)?;
+                    sent = true;
                 }
             }
         }

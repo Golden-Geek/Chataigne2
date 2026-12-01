@@ -13,7 +13,9 @@ pub(crate) fn config(protocol: DmxProtocol) -> DmxTransportConfig {
         listen_port: 45678,
         receive_enabled: true,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some((Ipv4Addr::LOCALHOST, 45679).into()),
+        usb: None,
     }
 }
 

@@ -75,7 +75,7 @@ const SERVER_STREAM_FUNCTION_DOCS: &[&str] = &[
 ];
 
 const DMX_FUNCTION_DOCS: &[&str] = &[
-    "Art-Net and sACN DMX functions",
+    "DMX functions for USB, Art-Net and sACN output",
     "local.setChannel(channel, value)",
     "local.setChannels(channel, { Bytes: [0, 127, 255] })",
     "local.sendFrame({ Bytes: [0, 127, 255] })",
@@ -139,12 +139,7 @@ fn module_script_templates_document_available_functions_for_each_module() {
             MOUSE_CALLBACK_DOCS,
         ),
         (crate::app::MidiModule::NODE_TYPE, MIDI_FUNCTION_DOCS, &[]),
-        (
-            crate::app::ArtNetModule::NODE_TYPE,
-            DMX_FUNCTION_DOCS,
-            DMX_CALLBACK_DOCS,
-        ),
-        (crate::app::SacnModule::NODE_TYPE, DMX_FUNCTION_DOCS, DMX_CALLBACK_DOCS),
+        (crate::app::DmxModule::NODE_TYPE, DMX_FUNCTION_DOCS, DMX_CALLBACK_DOCS),
         (
             crate::app::SignalsModule::NODE_TYPE,
             SIGNALS_FUNCTION_DOCS,

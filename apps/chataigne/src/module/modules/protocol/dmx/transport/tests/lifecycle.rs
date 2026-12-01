@@ -6,7 +6,8 @@ mod engine;
 
 #[test]
 fn queued_input_projection_retains_its_source_until_retirement_rejects_the_entire_prefix() {
-    use crate::app::{AppEngine, AppNode, ArtNetModule};
+    use crate::app::module_modules_protocol_dmx::tests::service::{level, turn};
+    use crate::app::{AppEngine, AppNode, DmxModule};
     use golden_core::{
         engine::EngineEditError,
         node::{Folder, Node},
@@ -14,9 +15,11 @@ fn queued_input_projection_retains_its_source_until_retirement_rejects_the_entir
         process_ctx::{ExecutionPhase, ProcessCtx},
     };
     let mut engine = AppEngine::new(Folder::new("root").into());
-    engine.add_node(ArtNetModule::create().into(), None);
+    let mut module = DmxModule::create();
+    module.node_data_mut().meta.enabled = false;
+    engine.add_node(module.into(), None);
     for _ in 0..8 {
-        engine.apply_edits().unwrap();
+        turn(&mut engine);
     }
     let id = engine.nodes.get(engine.root).unwrap().node_data().first_child.unwrap();
     let lifetimes = slots();
@@ -32,11 +35,11 @@ fn queued_input_projection_retains_its_source_until_retirement_rejects_the_entir
     let frame = handle.take_frame().unwrap();
     let mut ctx = ProcessCtx::new(ExecutionPhase::EngineTick, engine.time);
     ctx.set_tree_snapshot(engine.process_tree_snapshot());
-    let AppNode::ArtNetModule(module) = engine.nodes.get_mut(id).unwrap() else {
+    let target = level(&engine, id, 1, 1);
+    let AppNode::DmxModule(module) = engine.nodes.get_mut(id).unwrap() else {
         unreachable!()
     };
-    let target = module.base.received_frame.id();
-    module.base.apply_received_frame(&mut ctx, frame, 1);
+    module.apply_received_frame(&mut ctx, frame, 1);
     assert!(!ctx.edits.pending.is_empty());
     engine.absorb_edits(&mut ctx).unwrap();
     handle.stop();
@@ -52,7 +55,7 @@ fn queued_input_projection_retains_its_source_until_retirement_rejects_the_entir
     ));
     assert_eq!(
         engine.nodes.get(target).unwrap().engine_param_snapshot().unwrap().value,
-        ParamValue::Bytes(vec![])
+        ParamValue::Int(0)
     );
     assert!(input.wait_for_idle(Duration::from_secs(1)));
 }
@@ -138,7 +141,9 @@ fn config() -> DmxTransportConfig {
         listen_port: 1,
         receive_enabled: true,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some("127.0.0.1:1".parse().unwrap()),
+        usb: None,
     }
 }
 fn slots() -> RetirementPool {

@@ -1,6 +1,20 @@
 # DMX ownership
 
-Chataigne owns Art-Net and sACN modules under `apps/chataigne/src/module/modules/protocol/dmx`.
+Chataigne owns the **Lighting → DMX** module under
+`apps/chataigne/src/module/modules/protocol/dmx`. USB, Art-Net and sACN share the
+same typed channels, command tester and script API. The selected transport
+controls which settings appear in the Inspector. Hidden settings remain typed
+parameters in the document, so switching transports preserves their values.
+Art-Net and sACN share the authored **Parameters → Universes** list and keep
+separate UDP ports and destinations. Add a Universe to the list and enter its
+one-based number. A module activates up to 32 unique network universes. USB
+uses universe 1 and hides the network list. Each active universe appears in
+**Values** with 512 individually editable integer channels in the range 0–255.
+Switching transports preserves inactive channel banks. The network endpoint
+applies the selected protocol's universe limit to the list.
+Projects containing the earlier standalone Art-Net or sACN node types need
+a node-type migration to retain those instances in the unified module.
+
 `golden_io` supplies bounded workers, lifetime admission, retained payloads and notifications.
 `artnet_protocol` 0.4.4 owns Art-Net wire encoding. `x39-sacn` 0.2.1 (imported as `sacn`)
 owns the sACN codec and clocked source state machine. Its std-only protocol core is used without
@@ -10,9 +24,36 @@ packets. References: [x39-sacn 0.2.1](https://crates.io/crates/x39-sacn/0.2.1) a
 [Art-Net 4 specification, revision 1.4dp](https://art-net.org.uk/downloads/art-net.pdf).
 The [execution ledger](../progress/implementation-status.md) owns acceptance and remaining work.
 
+## USB adapters
+
+| USB device type | Connection | DMX direction |
+| --- | --- | --- |
+| Open DMX USB / Compatible | Select the serial port for ENTTEC Open DMX or a compatible 250 kbaud USB-to-RS485 adapter. | Output |
+| DMX USB Pro / Compatible | Select the virtual serial port for ENTTEC USB Pro, DMXking compatibility mode, or devices implementing the same widget protocol. | Output or input, selected with Receive |
+| DMXking Enhanced · Port 1 / Port 2 | Select the serial port and use the enhanced profile matching the configured DMXking output universe. | Output |
+| Anyma uDMX / Compatible | Select the uDMX profile. If multiple devices are connected, enter a matching USB serial number. | Output |
+
+Serial adapters need an OS serial driver that exposes the port. Anyma uDMX uses
+USB control transfers through `nusb`. On Windows the selected interface needs
+a WinUSB driver. Each USB module operates one port or universe. USB input uses
+universe 1 and publishes the same received channels and callback as network input.
+
+Open DMX writes a null start code and 512 slots after an explicit break and mark, repeating
+static output on the native worker. Buffered adapters retain their output in hardware and
+receive frames when the app submits a new look. The worker detects endpoint errors and
+uses the existing reconnect backoff. The previous confirmed look can resume on the same
+configured endpoint after reconnection.
+
+Wire references are the [ENTTEC widget API](https://support.enttec.com/dmx/usbdmx-dmx-usb-pro-70304/dmx-usb-pro-api),
+[DMXking eDMX2 PRO manual](https://dmxking.com/downloads/eDMX2%20PRO%20User%20Manual%20%28EN%29.pdf),
+and [Anyma uDMX project](https://www.anyma.ch/research/udmx/).
+
 ## Native lifetime
 
-`transport/native.rs` owns endpoint setup, sockets, packet conversion and sACN cleanup. Opening,
+`transport/native.rs` owns UDP endpoint setup, universe routing and sACN cleanup.
+Each module uses one native worker and receives its configured universes on one
+socket. Output pacing and receive source state are independent per universe.
+`transport/usb` owns serial and direct USB device setup, framing and health checks. Opening,
 send/receive calls, stream termination and library destructors execute on the native worker.
 `transport/worker.rs` services at most eight output commands, then at most 64 input datagrams or
 two milliseconds of receive work per turn. Exhausting a receive budget returns immediately to
@@ -23,8 +64,9 @@ Output-only workers wait for commands or the next stream deadline, without a rec
 Native endpoints reuse one 64 KiB whole-UDP buffer, then check protocol size limits before
 decoding: 1,024 bytes for Art-Net and 1,144 for sACN. This avoids treating Windows UDP truncation
 errors as endpoint failures. The sixteen native slots therefore admit at most 1 MiB of this
-scratch storage, separately from library state and retained payload quotas. Art-Net filters its
-configured universe; unsupported sACN START codes are ignored. Malformed/oversized datagrams are
+scratch storage, separately from library state and retained payload quotas. Data is delivered to
+the configured universe and sync packets can affect multiple universes. Unsupported sACN START
+codes are ignored. Malformed or oversized datagrams are
 consumed without retiring the endpoint and produce at most one warning per worker lifetime.
 Actual socket errors still enter the existing explicit failure/reconnect path.
 
@@ -64,11 +106,12 @@ setup or destructor retains its slot. Worker termination is announced before cle
 so the actor can schedule recovery while the old native lifetime remains reserved.
 
 The output mailbox admits 64 frames / 1 MiB. Frame admission validates both length and capacity at
-512 slots, protocol universe range, priority and the transport's single configured universe.
+512 slots, protocol universe range, priority and membership in the active universe list.
 The valid sACN priority range is 0–200; zero is accepted consistently by frame validation,
 backend preparation and parameter metadata.
-The sACN source uses the crate's fixed-capacity storage policy: one transmit universe, its derived
-bounded pending/transmission collections, and no receiver or discovery-catalog storage. Separate global input/output pools admit
+Each sACN output clock uses fixed-capacity crate storage for one transmit universe and its
+derived pending transmissions. A multicast endpoint combines discovery into one page
+for its active universes. Separate global input/output pools admit
 512 records / 8 MiB each, charging 16 KiB per record for frame, conversion and queued publication
 storage. Library packet buffers and fixed endpoint state have separate bounds; these are not RSS claims.
 
@@ -106,9 +149,9 @@ existing explicit recovery path. The execution ledger records the remaining qual
 
 ### Recovery ownership
 
-The app module owns `OutputContinuity`. Its current stream is keyed by protocol, CID and
-universe; up to sixteen weak references let still-retiring streams retain sequence state during
-rapid route/universe changes. Those weak references do not retain old protocol storage. Socket
+The app module owns one `OutputContinuity` for each active universe. Its stream is keyed by
+protocol, CID and universe. Bounded weak references let still-retiring streams retain sequence
+state during rapid route changes. Socket
 opening and protocol initialization remain native work. Actor lifetime claims and authored
 restarts use only atomics and bounded weak-reference bookkeeping; the actor never locks native
 protocol state or joins cleanup.
@@ -134,7 +177,8 @@ admission. Retired receipts do not consume it. Monotonic authored revisions prev
 in-flight attempt from consuming or rearming a newer lifecycle's initialization. Re-enabling or
 restoring an authored lifecycle uses its current saved channels; automatic socket recovery uses
 the last confirmed channels. Neither path invokes old script/command calls or changes their
-original Sent, NotSent or unconfirmed outcomes. Empty authored channels do not start a stream.
+original Sent, NotSent or unconfirmed outcomes. A fresh channel bank at zero waits for an
+authored channel change or explicit command before it starts a stream.
 
 ## Outcomes and received state
 
@@ -143,7 +187,7 @@ Sent means local native submission; UDP supplies no peer delivery acknowledgemen
 commands report an unconfirmed outcome and are never automatically replayed. Pending actor receipts
 are capped at 64 and serviced at most sixteen per turn. Outgoing activity follows native completion.
 
-Input frames coalesce in one latest-state slot with explicit replacement accounting. Readiness,
+Input frames coalesce in one latest-state slot per universe with explicit replacement accounting. Readiness,
 pressure and failure use separate bounded status state, so frames cannot overwrite errors.
 Readiness, the latest warning and current input health coalesce independently. A terminal error
 supersedes older health and survives subsequent updates. Two diagnostics of at most 1 KiB each
@@ -152,9 +196,10 @@ Native input preparation retains bounded typed slots and builds the canonical `d
 Callback payloads keep their existing independent shared admission. Input pressure reports a warning
 and replacement count while keeping endpoint ownership intact.
 
-Queued value/callback publication checks the input lifetime, module/target structure and five
-configuration fields before writing. Core's public retained-edit payload contract keeps the original
-input reservation through queued application or rejection. Stopping or reconfiguring closes the
+Queued value/callback publication checks the input lifetime, module/target structure and the
+selected transport's configuration fields before writing. Core's public retained-edit payload contract keeps the original
+input reservation through queued application or rejection. Received levels update that universe's
+channel parameters with module attribution to prevent output echoes. Stopping or reconfiguring closes the
 source independently of native cleanup.
 
 ## Actor service and authoring
@@ -181,7 +226,7 @@ scripts share their original Core-owned argument arrays. The actor resolves fixe
 fields and admits at most 64 pending preparations/native receipts per module. Global invocation
 admission bounds 512 records / 16 MiB, charging 16 KiB plus three times execute-override storage
 for worker scratch. Canonical snapshot/event/argument storage keeps its independent Core quotas.
-Scripts admit at most two arguments / 64 KiB of retained input.
+Scripts admit up to three arguments and 64 KiB of retained input.
 
 One shared preparation worker has 32 job tickets, including cancelled/retiring jobs. It decodes
 only consumed command fields, borrowing authored values and applying the last matching override;
@@ -192,8 +237,8 @@ pool, charged at 16 KiB per operation. Their original invocation lease follows n
 completion/cancellation and queued output projection through the existing retained-edit contract.
 
 The actor applies at most eight fixed-size prepared operations per turn. Engine timestamps order
-property occurrences, script calls and command invocations before preparation. Property capture
-copies only the bounded event slots, because a snapshot may already contain a later authored edit.
+channel edits, script calls and command invocations before preparation. Channel capture uses the
+event's level to preserve multiple updates of the same parameter in one edit batch.
 The first later priority occurrence's old value supplies metadata for an earlier property frame.
 Deferred command capture may also see later authored metadata: the first later control in the
 ordered queue supplies that command's occurrence priority. Script calls keep their prefix snapshot
@@ -201,8 +246,8 @@ metadata. These lookups inspect only the admitted prefix and the current inbox. 
 never rewrite persisted channels or suppress a preceding command's final reflection. Internal
 echo suppression applies only to channel reflection, so module-attributed priority edits still work.
 Channel changes preserve the preceding frame; snapshots provide the initial authored baseline.
-Only the final queued command reflects output state, behind configuration/output read fences.
-A newer authored frame takes precedence over an older asynchronous reflection.
+The final queued operation reflects output state per universe behind configuration and channel
+read fences. A newer channel edit takes precedence over an older asynchronous reflection.
 
 Temporary native-mailbox/payload pressure retains the same prepared operation behind an absolute
 250 ms retry, without reparsing or retrying early on unrelated input wakes. Refused enqueue
@@ -216,27 +261,19 @@ C05 and P07 qualification are tracked in the execution ledger. Receive source/sy
 termination/recovery are qualified locally. P07's final priority-control and complete local
 acceptance gates are also locally verified. The replaced sacn 0.11 multicast-only termination behavior is removed.
 
-### Typed frame publication
+### Channel parameters and bulk commands
 
-Golden's generic `ByteArray` / `ParamValue::Bytes` owns binary parameter storage, persistence,
-script conversion and generated protocol transport. Its canonical runtime extension contains
-raw bytes. DMX keeps the 512-channel policy and channel numbering in the app layer. Output,
-received and Send Frame command parameters use this type; the generic inspector/dashboard
-editor accepts decimal bytes separated by spaces or commas.
+`universes.rs` builds an entire channel bank with one detached Golden node tree.
+The integer channel nodes persist through the generic project format and remain
+available to the Inspector, scripts and mappings. The native worker uses bounded
+byte frames, while channel projections write only changed integer parameters.
 
-`setChannels(start, { Bytes: [...] })` and the Set DMX Channels command apply a contiguous range
-as one ordered operation and one universe frame. The range must be nonempty and fit within
-channels 1..512. Scalar `setChannel` ordering remains explicit. The preparation worker borrows
-the typed authored baseline, and only the final queued command projects typed output state.
-No internal sample reparses or persists a JSON channel string. The existing receive callback
-keeps its `(universe, channels, metadata)` shape and is prepared at the native boundary.
-
-The public `Node::project_migrate_children` persistence hook runs before sparse declaration
-matching and dense child decoding. Unchanged records are borrowed. DMX's narrow migration
-changes only its former string frame parameters and their saved/default values, preserving
-UUIDs and metadata. Ordinary string parameters do not gain implicit binary coercion. New script
-arrays use `{ Bytes: [...] }` to preserve existing untagged vector/color array semantics;
-explicit `sendFrame("[...]")` calls remain supported at the script boundary.
+The Set DMX Channels and Send DMX Frame commands use Golden's generic `ByteArray`
+for bulk input. `setChannels(start, { Bytes: [...] }, universe)` updates a contiguous
+range in one frame. The range must fit within channels 1–512. Each DMX script
+method accepts an optional final universe number. Omitting it uses the first
+listed network universe or USB universe 1. The existing receive callback keeps
+its `(universe, channels, metadata)` shape.
 
 ## Local qualification map
 

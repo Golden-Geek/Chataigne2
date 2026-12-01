@@ -10,7 +10,9 @@ fn config(protocol: DmxProtocol) -> DmxTransportConfig {
         listen_port: protocol.default_port(),
         receive_enabled: false,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some((Ipv4Addr::LOCALHOST, 45678).into()),
+        usb: None,
     }
 }
 
@@ -28,7 +30,7 @@ fn capture(
     protocol: DmxProtocol,
     at: Duration,
     bytes: &[u8],
-    destination: SocketAddr,
+    destination: Option<SocketAddr>,
     sent: &mut Vec<Sent>,
 ) -> Result<(), String> {
     let (sequence, levels, cid, terminated) = match protocol {
@@ -53,10 +55,11 @@ fn capture(
                 data.stream_terminated,
             )
         }
+        DmxProtocol::Usb => unreachable!("USB does not emit UDP"),
     };
     sent.push(Sent {
         at,
-        destination,
+        destination: destination.unwrap(),
         sequence,
         levels,
         cid,
@@ -133,6 +136,7 @@ fn every_explicit_frame_including_identical_looks_and_blackout_emits_at_the_send
                     }
                 }
                 DmxProtocol::Sacn => pair[0].sequence.wrapping_add(1),
+                DmxProtocol::Usb => unreachable!("USB has no network sequence"),
             };
             assert_eq!(pair[1].sequence, expected);
             assert!(pair[1].at - pair[0].at >= Duration::from_millis(23));

@@ -20,6 +20,9 @@ pub(super) trait Endpoint: Send + 'static {
     fn command_at(&self) -> Option<Instant> {
         None
     }
+    fn command_at_for(&self, _universe: u16) -> Option<Instant> {
+        self.command_at()
+    }
     fn deadline(&self) -> Option<Instant> {
         None
     }
@@ -35,8 +38,8 @@ impl Endpoint for native::WorkerEndpoint {
     fn receive(&mut self) -> Result<ReceivePoll, String> {
         self.receive()
     }
-    fn command_at(&self) -> Option<Instant> {
-        Some(self.command_at())
+    fn command_at_for(&self, universe: u16) -> Option<Instant> {
+        self.command_at(universe)
     }
     fn deadline(&self) -> Option<Instant> {
         self.deadline()
@@ -50,7 +53,7 @@ impl Endpoint for native::WorkerEndpoint {
 }
 struct Session<E: Endpoint> {
     endpoint: E,
-    output: OutputSession,
+    output: OutputSessions,
     reason: StopReason,
 }
 impl<E: Endpoint> Drop for Session<E> {
@@ -59,7 +62,9 @@ impl<E: Endpoint> Drop for Session<E> {
             self.reason = StopReason::Interrupted;
         }
         if self.reason == StopReason::Interrupted {
-            self.output.suspend();
+            for (_, session) in self.output.iter() {
+                session.suspend();
+            }
         }
         self.endpoint.shutdown(self.reason);
     }
@@ -78,7 +83,7 @@ pub(super) fn run<E: Endpoint>(
     shared: Arc<Shared>,
     input: PayloadPool,
     source: golden_io::RevisionGuard,
-    output: OutputSession,
+    output: OutputSessions,
     open: impl FnOnce(&DmxTransportConfig) -> Result<E, String>,
 ) {
     let running = Running(shared.clone());
@@ -105,7 +110,7 @@ pub(super) fn run<E: Endpoint>(
     let mut commands = std::collections::VecDeque::<Output>::with_capacity(TURN);
     let mut pressured = false;
     let mut invalid_reported = false;
-    let mut input_lost = false;
+    let mut stale_universes = std::collections::BTreeSet::new();
     while !ctx.cancellation().is_cancelled() {
         let remaining = TURN - commands.len();
         if remaining != 0 {
@@ -123,21 +128,25 @@ pub(super) fn run<E: Endpoint>(
             }
             if session
                 .endpoint
-                .command_at()
+                .command_at_for(command.intent.universe())
                 .is_some_and(|deadline| Instant::now() < deadline)
             {
                 break;
             }
             let command = commands.pop_front().unwrap();
             let result = (|| {
+                let output = session
+                    .output
+                    .get(command.intent.universe())
+                    .ok_or("DMX universe was retired")?;
                 let updated;
                 let frame = match &*command.intent {
                     Intent::Frame(frame) => {
-                        session.output.finish_initial_look();
+                        output.finish_initial_look();
                         frame
                     }
-                    Intent::Priority(priority) => {
-                        let Some(frame) = session.output.frame_with_priority(*priority, Instant::now())? else {
+                    Intent::Priority { value, .. } => {
+                        let Some(frame) = output.frame_with_priority(*value, Instant::now())? else {
                             return Ok(false);
                         };
                         updated = frame;
@@ -145,7 +154,7 @@ pub(super) fn run<E: Endpoint>(
                     }
                 };
                 session.endpoint.send(frame)?;
-                session.output.confirm(frame, Instant::now());
+                output.confirm(frame, Instant::now());
                 Ok(true)
             })();
             let error = result.as_ref().err().cloned();
@@ -185,9 +194,14 @@ pub(super) fn run<E: Endpoint>(
                         }
                     }
                     Ok(ReceivePoll::Frame(frame)) => {
-                        if frame.metadata.stale != input_lost {
-                            input_lost = frame.metadata.stale;
-                            shared.publish_status(if input_lost {
+                        let was_healthy = stale_universes.is_empty();
+                        if frame.metadata.stale {
+                            stale_universes.insert(frame.universe);
+                        } else {
+                            stale_universes.remove(&frame.universe);
+                        }
+                        if was_healthy != stale_universes.is_empty() {
+                            shared.publish_status(if !stale_universes.is_empty() {
                                 DmxWorkerEvent::InputLost
                             } else {
                                 DmxWorkerEvent::InputRecovered
@@ -196,8 +210,13 @@ pub(super) fn run<E: Endpoint>(
                         match prepare_input(frame, &config, source.clone(), &input) {
                             Ok(frame) => {
                                 let mut latest = shared.latest.lock().unwrap_or_else(|poison| poison.into_inner());
-                                if latest.replace(frame).is_some() {
+                                if let Some(previous) =
+                                    latest.iter_mut().find(|queued| queued.universe == frame.universe)
+                                {
+                                    *previous = frame;
                                     shared.replaced.fetch_add(1, Ordering::Relaxed);
+                                } else {
+                                    latest.push_back(frame);
                                 }
                                 drop(latest);
                                 shared.wake.notify();
@@ -235,8 +254,8 @@ pub(super) fn run<E: Endpoint>(
         if let Some(output_deadline) = session.endpoint.deadline() {
             deadline = deadline.min(output_deadline);
         }
-        if !commands.is_empty() {
-            if let Some(command_at) = session.endpoint.command_at() {
+        if let Some(command) = commands.front() {
+            if let Some(command_at) = session.endpoint.command_at_for(command.intent.universe()) {
                 deadline = deadline.min(command_at);
             }
             // Keep this bounded FIFO prefix and its original receipt/source leases intact.
@@ -258,8 +277,7 @@ fn prepare_input(
     source: golden_io::RevisionGuard,
     input: &PayloadPool,
 ) -> Result<RetainedPayload<ReceivedFrame>, String> {
-    if frame.universe == 0
-        || frame.universe > config.protocol.maximum_universe()
+    if !config.universes().any(|universe| universe == frame.universe)
         || frame.slots.len() > DMX_SLOT_COUNT
         || frame.slots.capacity() > DMX_SLOT_COUNT
         || frame.metadata.sources.len() > input::MAX_SOURCES

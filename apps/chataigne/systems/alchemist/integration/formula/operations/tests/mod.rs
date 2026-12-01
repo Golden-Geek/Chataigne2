@@ -195,7 +195,7 @@ fn duplicate_identities_and_invalid_nested_app_nodes_reject_without_partial_hist
     assert_eq!(engine.nodes.len(), count);
     assert_eq!(engine.undo_len(), history);
     let mut bad = fragment;
-    bad.items[0].document.root.children[0].node_type = "artnet_module".into();
+    bad.items[0].document.root.children[0].node_type = crate::app::DmxModule::NODE_TYPE.into();
     let ack = invoke::<FormulaPasteResult>(
         &mut engine,
         "pasteFragment",

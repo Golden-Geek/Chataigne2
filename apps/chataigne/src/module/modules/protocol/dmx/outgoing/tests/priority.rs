@@ -44,11 +44,11 @@ fn priority_controls_properties_scripts_and_commands_retain_occurrence_order() {
     let command = command(&mut engine, id);
     let slots = child(&engine, command, "slots");
     set(&mut engine, slots, ParamValue::Bytes(vec![44, 45]));
-    let output = base(&mut engine, id).output_frame.id();
+    let output = level(&engine, id, 1, 1);
     execute(&mut engine, command);
     engine.edits.push(Edit::SetParam {
         node: output,
-        value: ParamValue::Bytes(vec![11, 12]),
+        value: ParamValue::Int(11),
         behaviour: ParameterEventBehaviour::Append,
     });
     priority(&mut engine, id, 0);
@@ -56,7 +56,7 @@ fn priority_controls_properties_scripts_and_commands_retain_occurrence_order() {
     priority(&mut engine, id, 200);
     engine.edits.push(Edit::SetParam {
         node: output,
-        value: ParamValue::Bytes(vec![33, 34]),
+        value: ParamValue::Int(33),
         behaviour: ParameterEventBehaviour::Append,
     });
     execute(&mut engine, command);
@@ -66,22 +66,23 @@ fn priority_controls_properties_scripts_and_commands_retain_occurrence_order() {
     let mut last = None;
     for expected in [
         (100, vec![44, 45]),
-        (100, vec![11, 12]),
-        (0, vec![11, 12]),
+        (100, vec![11, 45]),
+        (0, vec![11, 45]),
         (0, vec![22, 23]),
         (200, vec![22, 23]),
-        (200, vec![33, 34]),
+        (200, vec![33, 23]),
         (200, vec![44, 45]),
         (50, vec![44, 45]),
     ] {
         let (priority, values, sequence) = packet(&socket);
-        assert_eq!((priority, values), expected);
+        assert_eq!((priority, values[..2].to_vec()), expected);
+        assert!(values[2..].iter().all(|&level| level == 0));
         if let Some(previous) = last {
             assert_eq!(sequence, previous + 1);
         }
         last = Some(sequence);
     }
-    assert_eq!(base(&mut engine, id).output_frame.get_ref().as_slice(), &[44, 45]);
+    assert_eq!(&levels(&engine, id, 1)[..2], &[44, 45]);
     base(&mut engine, id).stop_transport();
 }
 
@@ -125,7 +126,7 @@ fn static_priority_control_uses_confirmed_channels_and_does_not_reopen_the_socke
     );
     assert_eq!(values, vec![9, 8]);
     assert!(base(&mut engine, id).transport.as_ref().unwrap().is_ready());
-    assert_eq!(base(&mut engine, id).output_frame.get_ref().as_slice(), &[9, 8]);
+    assert_eq!(&levels(&engine, id, 1)[..2], &[9, 8]);
     base(&mut engine, id).stop_transport();
 }
 
@@ -138,7 +139,7 @@ fn priority_without_a_confirmed_look_stays_silent_and_does_not_consume_initializ
         engine.apply_edits().unwrap();
         settle(&mut engine, id);
         assert!(base(&mut engine, id).output_slots.is_empty());
-        assert!(base(&mut engine, id).output_frame.get_ref().as_slice().is_empty());
+        assert!(levels(&engine, id, 1).iter().all(|&level| level == 0));
         socket.set_read_timeout(Some(Duration::from_millis(30))).unwrap();
         assert!(
             socket.recv(&mut [0; 2048]).is_err(),

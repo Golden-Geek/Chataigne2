@@ -1,4 +1,4 @@
-use super::super::{DmxFrame, DmxModuleBase};
+use super::super::DmxFrame;
 use super::*;
 use golden_core::{
     edit::Edit,
@@ -12,10 +12,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(in super::super) fn base(engine: &mut crate::app::AppEngine, id: NodeId) -> &mut DmxModuleBase {
+pub(in super::super) fn base(engine: &mut crate::app::AppEngine, id: NodeId) -> &mut DmxModule {
     match engine.nodes.get_mut(id).unwrap() {
-        AppNode::ArtNetModule(node) => &mut node.base,
-        AppNode::SacnModule(node) => &mut node.base,
+        AppNode::DmxModule(node) => node,
         _ => unreachable!(),
     }
 }
@@ -42,17 +41,21 @@ pub(in super::super) fn fixture_protocol(
     protocol: super::super::DmxProtocol,
 ) -> (crate::app::AppEngine, NodeId) {
     let mut engine = crate::app::AppEngine::new(Folder::new("root").into());
-    let mut node: AppNode = match protocol {
-        super::super::DmxProtocol::ArtNet => ArtNetModule::create().into(),
-        super::super::DmxProtocol::Sacn => crate::app::SacnModule::create().into(),
-    };
+    let mut node = DmxModule::create();
     node.node_data_mut().meta.enabled = false;
-    engine.add_node(node, None);
+    engine.add_node(node.into(), None);
     for _ in 0..8 {
         turn(&mut engine);
     }
     let id = engine.nodes.get(engine.root).unwrap().node_data().first_child.unwrap();
-    let destination_id = base(&mut engine, id).destination.id();
+    let node = base(&mut engine, id);
+    let transport_id = node.transport_type.id();
+    let (variant, destination_id) = match protocol {
+        DmxProtocol::ArtNet => ("artnet", node.destination.id()),
+        DmxProtocol::Sacn => ("sacn", node.sacn_destination.id()),
+        DmxProtocol::Usb => unreachable!("fixture uses a UDP socket"),
+    };
+    set(&mut engine, transport_id, ParamValue::Enum(variant.into()));
     set(
         &mut engine,
         destination_id,
@@ -66,24 +69,46 @@ pub(in super::super) fn fixture_protocol(
         },
     });
     engine.apply_edits().unwrap();
+    wait_for_transport(&mut engine, id);
+    for _ in 0..10 {
+        turn(&mut engine);
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    (engine, id)
+}
+
+pub(in super::super) fn wait_for_transport(engine: &mut crate::app::AppEngine, id: NodeId) {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        turn(&mut engine);
-        if base(&mut engine, id)
+        turn(engine);
+        if base(engine, id)
             .transport
             .as_ref()
             .is_some_and(super::super::DmxTransportHandle::is_ready)
         {
             break;
         }
-        assert!(Instant::now() < deadline);
+        assert!(Instant::now() < deadline, "DMX transport did not become ready");
         std::thread::sleep(Duration::from_millis(1));
     }
-    for _ in 0..10 {
-        turn(&mut engine);
-        std::thread::sleep(Duration::from_millis(1));
+}
+pub(in super::super) fn level(engine: &crate::app::AppEngine, module: NodeId, universe: u16, channel: usize) -> NodeId {
+    let snapshot = engine.process_tree_snapshot();
+    let group = super::super::universes::group_id(&snapshot, module, universe).expect("DMX universe group");
+    snapshot.child_ids_slice(group)[channel - 1]
+}
+
+pub(in super::super) fn levels(engine: &crate::app::AppEngine, module: NodeId, universe: u16) -> Vec<u8> {
+    let snapshot = engine.process_tree_snapshot();
+    let group = super::super::universes::group_id(&snapshot, module, universe).expect("DMX universe group");
+    super::super::universes::read_levels(&snapshot, group).unwrap()
+}
+
+pub(in super::super) fn set_levels(engine: &mut crate::app::AppEngine, module: NodeId, values: &[u8]) {
+    for (index, &value) in values.iter().enumerate() {
+        let channel = level(engine, module, 1, index + 1);
+        set(engine, channel, ParamValue::Int(i32::from(value)));
     }
-    (engine, id)
 }
 pub(in super::super) fn receiver() -> UdpSocket {
     let receiver = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -142,8 +167,8 @@ fn same_value_internal_echo_does_not_swallow_the_next_authored_frame_change() {
         assert_eq!(receive(&receiver)[0], 7);
         turn(&mut engine);
     }
-    let output = base(&mut engine, id).output_frame.id();
-    set(&mut engine, output, ParamValue::Bytes(vec![9]));
+    let output = level(&engine, id, 1, 1);
+    set(&mut engine, output, ParamValue::Int(9));
     settle(&mut engine, id);
     assert_eq!(receive(&receiver)[0], 9);
     base(&mut engine, id).stop_transport();

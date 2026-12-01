@@ -3,7 +3,9 @@ mod recovery;
 use crate::app::{
     AppEngine, DmxSendFrameCommand,
     module_command::{ModuleCommandDeliveryPolicy, ModuleCommandExecuteEvent},
-    module_modules_protocol_dmx::tests::service::{base, fixture, receive, receiver, set, settle, turn},
+    module_modules_protocol_dmx::tests::service::{
+        base, fixture, levels, receive, receiver, set, set_levels, settle, turn,
+    },
 };
 use golden_core::{
     edit::Edit,
@@ -98,7 +100,7 @@ fn attach(
     cleanup: Option<Gate>,
 ) {
     let node = base(engine, id);
-    let config = node.transport_config().unwrap();
+    let config = node.transport_config().unwrap().unwrap();
     node.stop_transport();
     let wake = node.wake.as_ref().unwrap().notifier.clone();
     let session = node.continuity.claim(&config);
@@ -235,7 +237,7 @@ fn full_native_mailbox_retains_the_prepared_request_without_actor_polling_or_rep
     assert_eq!(first.status(), SendStatus::Sent);
     assert!(queued.iter().all(|receipt| receipt.status() == SendStatus::Sent));
     assert_eq!(control.sent.load(Ordering::Acquire), 66);
-    assert_eq!(base(&mut engine, id).output_slots, vec![42]);
+    assert_eq!(base(&mut engine, id).output_slots[&1], vec![42]);
     base(&mut engine, id).stop_transport();
     assert!(lifetimes.wait_for_idle(Duration::from_secs(1)));
 }

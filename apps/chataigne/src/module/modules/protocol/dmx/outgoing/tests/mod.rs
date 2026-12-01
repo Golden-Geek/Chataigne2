@@ -1,4 +1,6 @@
-use super::super::tests::service::{base, fixture, receive, receiver, set, settle, turn};
+use super::super::tests::service::{
+    base, fixture, level, levels, receive, receiver, set, settle, turn, wait_for_transport,
+};
 use super::*;
 use crate::app::{
     AppEngine, DmxSendFrameCommand,
@@ -52,7 +54,7 @@ fn typed_channel_batches_publish_one_frame_each_and_preserve_ordered_deltas() {
         receiver.recv(&mut [0; 1024]).is_err(),
         "three invocations produce exactly three frames"
     );
-    assert_eq!(base(&mut engine, id).output_frame.get_ref().as_slice(), delta);
+    assert_eq!(levels(&engine, id, 1), delta);
     base(&mut engine, id).stop_transport();
 }
 
@@ -94,7 +96,7 @@ fn channel_batch_command_and_invalid_script_range_cannot_publish_partial_updates
     let frame = receive(&receiver);
     assert!(frame[..510].iter().all(|value| *value == 0));
     assert_eq!(&frame[510..], &[41, 42]);
-    assert_eq!(base(&mut engine, id).output_frame.get_ref().as_slice(), frame);
+    assert_eq!(levels(&engine, id, 1), frame);
     receiver.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
     assert!(receiver.recv(&mut [0; 1024]).is_err());
     base(&mut engine, id).stop_transport();
@@ -130,21 +132,19 @@ fn ordered_script_deltas_preserve_every_prior_channel_and_reflect_the_last_frame
         }
         assert!(frame[channel..].iter().all(|value| *value == 0));
     }
-    let output = base(&mut engine, id).output_frame.id();
-    let value = engine.nodes.get(output).unwrap().engine_param_snapshot().unwrap().value;
-    assert_eq!(value.as_bytes().unwrap(), base(&mut engine, id).output_slots);
+    assert_eq!(levels(&engine, id, 1), base(&mut engine, id).output_slots[&1]);
     assert!(base(&mut engine, id).outgoing.pending.is_empty());
     base(&mut engine, id).stop_transport();
 }
 
 #[test]
-fn authored_frame_occurrences_and_script_calls_share_engine_order() {
+fn authored_channel_occurrences_and_script_calls_share_engine_order() {
     let receiver = receiver();
     let (mut engine, id) = fixture(&receiver);
-    let output = base(&mut engine, id).output_frame.id();
+    let output = level(&engine, id, 1, 1);
     engine.edits.push(Edit::SetParam {
         node: output,
-        value: ParamValue::Bytes(vec![5]),
+        value: ParamValue::Int(5),
         behaviour: ParameterEventBehaviour::Append,
     });
     script(
@@ -155,7 +155,7 @@ fn authored_frame_occurrences_and_script_calls_share_engine_order() {
     );
     engine.edits.push(Edit::SetParam {
         node: output,
-        value: ParamValue::Bytes(vec![9]),
+        value: ParamValue::Int(9),
         behaviour: ParameterEventBehaviour::Append,
     });
     script(
@@ -169,18 +169,8 @@ fn authored_frame_occurrences_and_script_calls_share_engine_order() {
     assert_eq!(receive(&receiver)[0], 5);
     assert_eq!(&receive(&receiver)[..3], &[5, 8, 0]);
     assert_eq!(receive(&receiver)[0], 9);
-    assert_eq!(&receive(&receiver)[..3], &[9, 0, 11]);
-    let text = engine
-        .nodes
-        .get(output)
-        .unwrap()
-        .engine_param_snapshot()
-        .unwrap()
-        .value
-        .as_bytes()
-        .unwrap()
-        .to_vec();
-    assert_eq!(&text[..3], &[9, 0, 11]);
+    assert_eq!(&receive(&receiver)[..3], &[9, 8, 11]);
+    assert_eq!(&levels(&engine, id, 1)[..3], &[9, 8, 11]);
     base(&mut engine, id).stop_transport();
 }
 
@@ -244,14 +234,14 @@ fn script_capture_keeps_canonical_arguments_and_a_newer_authored_frame_wins_proj
         panic!()
     };
     assert_eq!(pointer, args.as_ptr());
-    let output = base(&mut engine, id).output_frame.id();
-    set(&mut engine, output, ParamValue::Bytes(vec![9]));
+    let output = level(&engine, id, 1, 1);
+    set(&mut engine, output, ParamValue::Int(9));
     settle(&mut engine, id);
     assert_eq!(receive(&receiver)[0], 7);
     assert_eq!(receive(&receiver)[0], 9);
     assert_eq!(
         engine.nodes.get(output).unwrap().engine_param_snapshot().unwrap().value,
-        ParamValue::Bytes(vec![9])
+        ParamValue::Int(9)
     );
     base(&mut engine, id).stop_transport();
 }
@@ -260,12 +250,15 @@ fn script_capture_keeps_canonical_arguments_and_a_newer_authored_frame_wins_proj
 fn reconfiguration_rejects_the_captured_session_without_replaying_it() {
     let receiver = receiver();
     let (mut engine, id) = fixture(&receiver);
-    let universe = base(&mut engine, id).universe.id();
+    let snapshot = engine.process_tree_snapshot();
+    let list = universes::list_id(&snapshot, id).unwrap();
+    let universe = snapshot.child_ids_slice(list)[0];
     for next in 2..=9 {
         script(&mut engine, id, "sendFrame", vec![ParamValue::Str("[7]".into())]);
         engine.apply_edits().unwrap();
         let source = base(&mut engine, id).outgoing.pending.front().unwrap().source.clone();
         set(&mut engine, universe, ParamValue::Int(next));
+        wait_for_transport(&mut engine, id);
         settle(&mut engine, id);
         assert!(!source.is_live());
         assert!(base(&mut engine, id).outgoing.pending.is_empty());

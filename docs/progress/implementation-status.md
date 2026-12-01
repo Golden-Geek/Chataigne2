@@ -1,5 +1,14 @@
 # Implementation status
 
+**DMX transport and channel authoring, 2026-12-01.** Lighting → DMX now lists
+Art-Net and sACN universes in Parameters and exposes 512 editable byte-range
+integer channels per active universe in Values. USB exposes Universe 1. The
+isolated DMX commit passed 107 tests, including document reload, Art-Net and
+sACN send and receive, stream replacement, and the script and Alchemist fixtures.
+Strict Clippy, 193 UI tests and Svelte checking also passed. Physical adapter
+qualification remains open until the USB profiles can be exercised on attached
+interfaces. [Adapter profiles and runtime details](../architecture/dmx-runtime.md).
+
 This is the only current execution ledger for the
 [implementation plan](../plan/Chataigne2_Codex_Implementation_Plan.md). When asked to
 “implement the plan”, start there and resume from this ledger. Historical ledgers and their

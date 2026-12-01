@@ -11,13 +11,11 @@ fn receiver() -> UdpSocket {
 fn received(socket: &UdpSocket, input: &mut Receiver, bytes: &mut [u8]) -> ReceivePoll {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
-        match receive(Some(socket), input, bytes, Duration::ZERO).unwrap() {
-            ReceivePoll::Empty => {
-                assert!(Instant::now() < deadline, "loopback datagram was not received");
-                thread::sleep(Duration::from_millis(1));
-            }
-            packet => return packet,
+        if let Some((length, from)) = read_datagram(socket, bytes).unwrap() {
+            return input.handle(Duration::ZERO, from, &bytes[..length]);
         }
+        assert!(Instant::now() < deadline, "loopback datagram was not received");
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -51,10 +49,7 @@ fn artnet_filters_universes_and_survives_bad_and_whole_oversized_datagrams() {
     };
     assert_eq!(frame.universe, 2);
     assert_eq!(frame.slots, [31, 32]);
-    assert!(matches!(
-        receive(Some(&socket), &mut input, &mut packet, Duration::ZERO).unwrap(),
-        ReceivePoll::Empty
-    ));
+    assert!(read_datagram(&socket, &mut packet).unwrap().is_none());
 }
 
 #[test]

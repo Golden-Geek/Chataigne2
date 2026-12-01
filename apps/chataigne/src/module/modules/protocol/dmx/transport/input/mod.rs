@@ -48,6 +48,7 @@ impl Receiver {
         Self(match config.protocol {
             DmxProtocol::ArtNet => ProtocolReceiver::ArtNet(Box::new(artnet::Receiver::new(config.universe))),
             DmxProtocol::Sacn => ProtocolReceiver::Sacn(Box::new(sacn::Receiver::new(config.universe))),
+            DmxProtocol::Usb => unreachable!("USB uses its own receiver"),
         })
     }
 

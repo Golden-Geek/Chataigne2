@@ -42,7 +42,15 @@ pub(super) struct Output {
 }
 pub(super) enum Intent {
     Frame(DmxFrame),
-    Priority(u8),
+    Priority { universe: u16, value: u8 },
+}
+impl Intent {
+    pub(super) fn universe(&self) -> u16 {
+        match self {
+            Self::Frame(frame) => frame.universe,
+            Self::Priority { universe, .. } => *universe,
+        }
+    }
 }
 impl Output {
     pub(super) fn new(

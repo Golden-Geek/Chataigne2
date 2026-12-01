@@ -8,20 +8,16 @@ use golden_core::{
 
 fn saved_legacy_project(sparse: bool) -> (String, Vec<golden_core::node::NodeUuid>) {
     let mut engine = AppEngine::new(Folder::new("root").into());
-    for mut module in [
-        AppNode::from(ArtNetModule::create()),
-        AppNode::from(SacnModule::create()),
-    ] {
-        module.node_data_mut().meta.enabled = false;
-        engine.add_node(module, None);
-    }
+    let mut module = DmxModule::create();
+    module.node_data_mut().meta.enabled = false;
+    engine.add_node(module.into(), None);
     for _ in 0..8 {
         engine.apply_edits().unwrap();
     }
     let modules = engine
         .nodes
         .iter()
-        .filter_map(|(id, node)| matches!(node.get_type(), "artnet_module" | "sacn_module").then_some(id))
+        .filter_map(|(id, node)| (node.get_type() == DmxModule::NODE_TYPE).then_some(id))
         .collect::<Vec<_>>();
     for module in modules {
         let snapshot = engine.process_tree_snapshot();
@@ -70,7 +66,7 @@ fn legacy_frames(record: &mut ProjectNodeRecord, identities: &mut Vec<golden_cor
             .as_ref()
             .and_then(|id| id.0.rsplit('/').next())
             .unwrap_or("");
-        if child.node_type == "bytes" && matches!(decl, "output_frame" | "slots") {
+        if child.node_type == "bytes" && decl == "slots" {
             child.node_type = "str".into();
             child.data = Some(serde_json::json!({
                 "value": { "Str": "[0,127,255]" },
@@ -86,7 +82,7 @@ fn legacy_frames(record: &mut ProjectNodeRecord, identities: &mut Vec<golden_cor
 fn legacy_dmx_frames_keep_values_and_identity_in_sparse_and_dense_projects() {
     for sparse in [false, true] {
         let (json, identities) = saved_legacy_project(sparse);
-        assert_eq!(identities.len(), 4, "output and command frames in both protocols");
+        assert_eq!(identities.len(), 1, "command frame");
         let loaded = if sparse {
             golden_core::app::from_sparse_project_json::<AppNode>(&json).unwrap()
         } else {

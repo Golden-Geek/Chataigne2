@@ -23,6 +23,7 @@ fn decode(bytes: &[u8], protocol: DmxProtocol) -> (u8, Vec<u8>, bool) {
             };
             (data.sequence_number.get(), data.values.to_vec(), data.stream_terminated)
         }
+        DmxProtocol::Usb => unreachable!("USB does not emit UDP"),
     }
 }
 
@@ -38,7 +39,9 @@ fn native_worker_clocks_fifo_blackout_and_refresh_then_terminates_on_the_unicast
             listen_port: protocol.default_port(),
             receive_enabled: false,
             universe: 1,
+            extra_universes: Vec::new(),
             destination: Some(receiver.local_addr().unwrap()),
+            usb: None,
         });
         let receipts: Vec<_> = [11, 22, 0]
             .into_iter()
@@ -92,7 +95,9 @@ fn native_receive_reports_source_loss_once_holds_last_look_and_recovers() {
         listen_port,
         receive_enabled: true,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some((Ipv4Addr::LOCALHOST, listen_port).into()),
+        usb: None,
     });
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let packet = super::super::input::tests::sacn_packet(1, 0, 100, &[33, 44]);
@@ -143,7 +148,9 @@ fn superseded_native_shutdown_cannot_terminate_the_reconnected_sacn_source() {
         listen_port: sacn::proto::SACN_PORT,
         receive_enabled: false,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some(receiver.local_addr().unwrap()),
+        usb: None,
     };
     let mut continuity = OutputContinuity::default();
     let first = continuity.claim(&config);

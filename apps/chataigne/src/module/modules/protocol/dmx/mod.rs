@@ -2,20 +2,25 @@ mod frame;
 mod outgoing;
 mod persistence;
 mod service;
+mod settings;
 mod transport;
+mod universes;
 
 use std::{
-    collections::VecDeque,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     net::{IpAddr, SocketAddr},
     time::{Duration, Instant},
 };
 
 use golden_core::{
     engine::NodeExecutionRule,
-    events::{CustomEvent, Event},
+    events::Event,
     node,
-    node::{Node, NodeCreationContext, NodeData, NodeId, NodeScriptDescriptor},
-    parameter::{ByteArray, Enum, ParamValue},
+    node::{
+        Node, NodeCreationContext, NodeId, NodeScriptDescriptor, UserContainerRules, UserCreatableItem,
+        UserItemCreationContext,
+    },
+    parameter::{Enum, ParamValue},
     process_ctx::{ProcessCtx, ProcessTreeSnapshot},
 };
 use golden_io::ReconnectBackoff;
@@ -24,17 +29,92 @@ pub(crate) use crate::app::module_modules_protocol_dmx_commands::DMX_COMMAND_TYP
 pub(crate) use frame::{DMX_SLOT_COUNT, DmxFrame, parse_slots_json};
 pub(crate) use outgoing::{DmxCommandRequest, dispatch as queue_dmx_command};
 pub(crate) use persistence::migrate_command_children;
+use settings::UsbDiscovery;
 pub(crate) use transport::{DmxProtocol, DmxTransportConfig, DmxTransportHandle, DmxWorkerEvent};
 use transport::{ReceivedFrame, SendReceipt, SendStatus};
+use universes::DEFAULT_UNIVERSE;
 
-const ARTNET_COMPILED_KERNEL: &str = "chataigne.runtime.artnet";
-const SACN_COMPILED_KERNEL: &str = "chataigne.runtime.sacn";
+const DMX_COMPILED_KERNEL: &str = "chataigne.runtime.dmx";
 const DMX_TRANSPORT_WARNING_ID: &str = "dmx_transport";
 const DMX_SCRIPT_METHODS: &[&str] = &["setChannel", "setChannels", "sendFrame", "blackout"];
 
-#[node("dmx_module_base", label = "DMX Module")]
+#[node("dmx_universe_list", label = "Universes")]
+pub struct DmxUniverseList {}
+
+#[node("dmx_universe_list", from_struct)]
+impl Node for DmxUniverseList {
+    fn project_create(node_type: &str) -> Option<Self> {
+        (node_type == Self::NODE_TYPE).then(Self::new)
+    }
+
+    fn user_container_rules(&self) -> Option<UserContainerRules> {
+        Some(UserContainerRules::new(&[universes::UNIVERSE_ITEM_KIND]))
+    }
+
+    fn user_container_accepts_item(&self, node_type: &str, item_kind: &str) -> bool {
+        node_type == "int" && item_kind == universes::UNIVERSE_ITEM_KIND
+    }
+
+    fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
+        vec![UserCreatableItem::new("int", universes::UNIVERSE_ITEM_KIND, "Universe")]
+    }
+
+    fn create_user_item(&self, node_type: &str) -> Option<Box<dyn Node>> {
+        (node_type == "int").then(|| Box::new(universes::universe_number(DEFAULT_UNIVERSE)) as Box<dyn Node>)
+    }
+
+    fn create_user_item_tree_with_context(
+        &self,
+        node_type: &str,
+        context: &UserItemCreationContext<'_>,
+    ) -> Option<golden_core::edit::NodeTree> {
+        if node_type != "int" {
+            return None;
+        }
+        universes::allocate_universe(self, context)
+    }
+
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, context: NodeCreationContext) {
+        if context == NodeCreationContext::Fresh && self.node_data().first_child.is_none() {
+            ctx.edits.push(golden_core::edit::Edit::AddUserItem {
+                node: Box::new(universes::universe_number(DEFAULT_UNIVERSE)),
+                parent: self.id(),
+                prev_sibling: None,
+            });
+        }
+    }
+}
+
+#[node("dmx_module", label = "DMX")]
 #[children(
     folder(connection) {
+        transport_type: Enum = "artnet" (
+            label = "Transport",
+            description = "How DMX is sent and received. Choose a USB interface, Art-Net, or sACN.",
+            enum_options = settings::transport_options()
+        );
+        usb_profile: Enum = "pro" (
+            label = "USB Device Type",
+            description = "Protocol used by the connected USB DMX interface.",
+            enum_options = settings::usb_profile_options(),
+            show_in_inspector_content = false
+        );
+        usb_port: Enum = "none" (
+            label = "USB Serial Port",
+            description = "Serial port used by the USB DMX interface.",
+            enum_options = ["none (default)"],
+            show_in_inspector_content = false
+        );
+        usb_device_serial: String = String::new() (
+            label = "Device Serial Number",
+            description = "Leave empty to use a single detected uDMX interface. Enter a USB serial number to distinguish multiple interfaces.",
+            show_in_inspector_content = false
+        );
+        usb_receive: bool = false (
+            label = "Receive",
+            description = "Use the adapter's DMX input instead of its output.",
+            show_in_inspector_content = false
+        );
         network_interface: Enum = "any" (
             label = "Network Interface",
             description = "Network interface used for DMX input and output.",
@@ -42,42 +122,40 @@ const DMX_SCRIPT_METHODS: &[&str] = &["setChannel", "setChannels", "sendFrame", 
         );
         receive_enabled: bool = false (
             label = "Receive",
-            description = "Receive the configured DMX universe on the protocol's UDP port."
+            description = "Receive the listed DMX universes on the protocol's UDP port."
         );
-        listen_port: i32 = 6454 [1..65535] (
+        listen_port: i32 = i32::from(DmxProtocol::ArtNet.default_port()) [1..65535] (
             label = "Port",
             description = "UDP port used for protocol input and unicast or broadcast output.",
             widget = "text"
         );
-        destination: String = "255.255.255.255:6454".to_string() (
+        destination: String = "255.255.255.255".to_string() (
             label = "Destination",
-            description = "Destination IP and port. Leave empty on sACN to use universe multicast."
+            description = "Art-Net destination IP, optionally followed by a port."
+        );
+        sacn_listen_port: i32 = i32::from(DmxProtocol::Sacn.default_port()) [1..65535] (
+            label = "Port",
+            description = "UDP input port and default port for unicast output.",
+            widget = "text",
+            show_in_inspector_content = false
+        );
+        sacn_destination: String = String::new() (
+            label = "Destination",
+            description = "Destination IP and optional port. Leave empty for universe multicast.",
+            show_in_inspector_content = false
         );
     }
     folder(parameters) {
-        universe: i32 = 1 [1..63999] (
-            label = "Universe",
-            description = "One-based DMX universe transported by this module."
+        node universes: DmxUniverseList = DmxUniverseList::new() (
+            description = "Network universe numbers. Art-Net universe 1 corresponds to port address 0."
         );
         priority: i32 = 100 [0..200] (
             label = "Priority",
-            description = "sACN source priority. Art-Net keeps this value only as frame metadata."
-        );
-        output_frame: ByteArray = ByteArray::default() (
-            label = "Output Channels",
-            description = "Persistent byte array containing up to 512 channel values."
+            description = "sACN source priority.",
+            show_in_inspector_content = false
         );
     }
     folder(values) {
-        received_universe: i32 = 0 (
-            label = "Received Universe",
-            read_only = true
-        );
-        received_frame: ByteArray = ByteArray::default() (
-            label = "Received Channels",
-            description = "Latest received DMX frame as a byte array.",
-            read_only = true
-        );
         dropped_frames: i32 = 0 (
             label = "Dropped Frames",
             description = "Frames replaced by newer input before the engine consumed them.",
@@ -85,61 +163,71 @@ const DMX_SCRIPT_METHODS: &[&str] = &["setChannel", "setChannels", "sendFrame", 
         );
     }
 )]
-pub struct DmxModuleBase {
+pub struct DmxModule {
     base: crate::app::ModuleBase,
-    protocol: DmxProtocol,
+    usb_discovery: UsbDiscovery,
+    settings_dirty: bool,
     transport: Option<DmxTransportHandle>,
     last_transport_config: Option<DmxTransportConfig>,
     transport_dirty: bool,
-    output_slots: Vec<u8>,
+    output_slots: BTreeMap<u16, Vec<u8>>,
+    dirty_channels: BTreeSet<u16>,
+    universes_dirty: bool,
+    active_universes: Result<Vec<u16>, String>,
     reconnect: ReconnectBackoff,
     retry_at: Option<Instant>,
     pending_sends: VecDeque<SendReceipt>,
     wake: Option<crate::app::module::common::worker_wake::ModuleWake>,
     outgoing: outgoing::Outgoing,
-    continuity: transport::OutputContinuity,
+    continuity: transport::UniverseContinuity,
 }
 
-impl DmxModuleBase {
-    pub fn create(protocol: DmxProtocol) -> Self {
+impl DmxModule {
+    pub fn create() -> Self {
         Self::new(
             crate::app::ModuleBase::create_with_command_types(DMX_COMMAND_TYPES),
-            protocol,
+            UsbDiscovery::default(),
+            true,
             None,
             None,
             true,
-            Vec::new(),
+            BTreeMap::new(),
+            BTreeSet::new(),
+            true,
+            Ok(Vec::new()),
             ReconnectBackoff::new(Duration::from_millis(250), Duration::from_secs(8)),
             None,
             VecDeque::new(),
             None,
             outgoing::Outgoing::default(),
-            transport::OutputContinuity::default(),
+            transport::UniverseContinuity::default(),
         )
     }
 
-    fn compiled_kernel(&self) -> &'static str {
-        match self.protocol {
-            DmxProtocol::ArtNet => ARTNET_COMPILED_KERNEL,
-            DmxProtocol::Sacn => SACN_COMPILED_KERNEL,
+    fn transport_config(&self) -> Result<Option<DmxTransportConfig>, String> {
+        let protocol = self.protocol();
+        let source_id = *self.node_data().meta.uuid.0.as_bytes();
+        if protocol == DmxProtocol::Usb {
+            return self.usb_config().map(|config| {
+                config.map(|usb| DmxTransportConfig {
+                    protocol,
+                    source_id,
+                    bind_ip: IpAddr::V4(std::net::Ipv4Addr::UNSPECIFIED),
+                    listen_port: 0,
+                    receive_enabled: self.usb_receiving(),
+                    universe: DEFAULT_UNIVERSE,
+                    extra_universes: Vec::new(),
+                    destination: None,
+                    usb: Some(usb),
+                })
+            });
         }
-    }
-
-    fn initialize_fresh_defaults(&mut self, ctx: &mut ProcessCtx) {
-        self.listen_port.set(ctx, i32::from(self.protocol.default_port()));
-        self.destination.set(
-            ctx,
-            match self.protocol {
-                DmxProtocol::ArtNet => {
-                    format!("255.255.255.255:{}", self.protocol.default_port())
-                }
-                DmxProtocol::Sacn => String::new(),
-            },
-        );
-    }
-
-    fn transport_config(&self) -> Result<DmxTransportConfig, String> {
-        if self.network_interface.get_ref().as_str().len() > 128 || self.destination.get_ref().len() > 128 {
+        let (listen_port, destination) = if protocol == DmxProtocol::ArtNet {
+            (self.listen_port.get(), self.destination.get_ref())
+        } else {
+            (self.sacn_listen_port.get(), self.sacn_destination.get_ref())
+        };
+        if self.network_interface.get_ref().as_str().len() > 128 || destination.len() > 128 {
             return Err("DMX interface and destination text are limited to 128 bytes".into());
         }
         let bind_host = crate::app::module::common::network_interfaces::bind_host_for_interface_variant(
@@ -148,26 +236,24 @@ impl DmxModuleBase {
         let bind_ip = bind_host
             .parse::<IpAddr>()
             .map_err(|_| "DMX network interface must be an IP address or any".to_owned())?;
-        let listen_port = u16::try_from(self.listen_port.get())
-            .map_err(|_| "DMX UDP port must be between 1 and 65535".to_string())?;
-        let universe = u16::try_from(self.universe.get()).map_err(|_| "DMX universe must be positive".to_string())?;
-        if universe == 0 || universe > self.protocol.maximum_universe() {
-            return Err(format!(
-                "{} universe must be between 1 and {}",
-                self.protocol.label(),
-                self.protocol.maximum_universe()
-            ));
-        }
-        let destination = parse_destination(self.destination.get_ref().as_str(), listen_port, self.protocol)?;
-        Ok(DmxTransportConfig {
-            protocol: self.protocol,
-            source_id: *self.node_data().meta.uuid.0.as_bytes(),
+        let listen_port =
+            u16::try_from(listen_port).map_err(|_| "DMX UDP port must be between 1 and 65535".to_string())?;
+        let universes = self.active_universes.as_ref().map_err(Clone::clone)?;
+        let Some((&universe, extras)) = universes.split_first() else {
+            return Ok(None);
+        };
+        let destination = parse_destination(destination.as_str(), listen_port, protocol)?;
+        Ok(Some(DmxTransportConfig {
+            protocol,
+            source_id,
             bind_ip,
             listen_port,
             receive_enabled: self.receive_enabled.get(),
             universe,
+            extra_universes: extras.to_vec(),
             destination,
-        })
+            usb: None,
+        }))
     }
 
     fn module_enabled(&self, snapshot: &ProcessTreeSnapshot) -> bool {
@@ -186,7 +272,17 @@ impl DmxModuleBase {
         }
 
         let config = match self.transport_config() {
-            Ok(config) => config,
+            Ok(Some(config)) => config,
+            Ok(None) => {
+                self.clear_output();
+                self.stop_transport();
+                self.continuity.retire_missing(|_| false);
+                self.last_transport_config = None;
+                self.retry_at = None;
+                self.base.set_connected(ctx, false);
+                self.clear_transport_warning(ctx);
+                return;
+            }
             Err(error) => {
                 self.transport_failed(ctx, error);
                 return;
@@ -196,17 +292,22 @@ impl DmxModuleBase {
             return;
         }
 
-        self.stop_transport();
+        if self.transport.is_some() {
+            self.stop_transport();
+            self.clear_output();
+        }
         let Some(wake) = &self.wake else { return };
-        let Some(priority) = u8::try_from(self.priority.get())
-            .ok()
-            .filter(|priority| *priority <= 200)
-        else {
+        let priority = if config.protocol == DmxProtocol::Sacn {
+            self.priority.get()
+        } else {
+            100
+        };
+        let Some(priority) = u8::try_from(priority).ok().filter(|priority| *priority <= 200) else {
             self.transport_failed(ctx, "DMX priority must be between 0 and 200".into());
             return;
         };
         self.continuity.set_priority(priority);
-        match DmxTransportHandle::spawn_with_continuity(config.clone(), wake.notifier.clone(), &mut self.continuity) {
+        match DmxTransportHandle::spawn_universes(config.clone(), wake.notifier.clone(), &mut self.continuity) {
             Ok(transport) => {
                 self.transport = Some(transport);
                 self.last_transport_config = Some(config);
@@ -344,33 +445,28 @@ impl DmxModuleBase {
         let Some(snapshot) = ctx.tree_snapshot_arc() else {
             return;
         };
-        let mut guards = Vec::with_capacity(9);
-        for id in [
-            self.id(),
-            self.received_universe.id(),
-            self.received_frame.id(),
-            self.dropped_frames.id(),
-        ] {
+        let Some(configuration) = settings::configuration_nodes(&snapshot, self.id()) else {
+            return;
+        };
+        let Some(group) = universes::group_id(&snapshot, self.id(), frame.universe) else {
+            return;
+        };
+        let mut guards = Vec::with_capacity(3 + configuration.len());
+        for id in [self.id(), group, self.dropped_frames.id()] {
             let Some(guard) = NodeReadGuard::capture_structure(&snapshot, id) else {
                 return;
             };
             guards.push(guard);
         }
-        for id in [
-            self.network_interface.id(),
-            self.receive_enabled.id(),
-            self.listen_port.id(),
-            self.destination.id(),
-            self.universe.id(),
-        ] {
-            let Some(guard) = NodeReadGuard::capture(&snapshot, id) else {
+        for id in configuration {
+            let Some(guard) = NodeReadGuard::capture_subtree(&snapshot, id) else {
                 return;
             };
             guards.push(guard);
         }
         ctx.edits.push(Edit::CheckPreconditions {
             preconditions: EditPreconditions::new(guards, vec![frame.source.clone()])
-                .expect("nine fixed DMX source reads"),
+                .expect("bounded DMX source reads"),
         });
         if replaced_frames > 0 {
             self.dropped_frames.set(
@@ -380,71 +476,65 @@ impl DmxModuleBase {
                     .saturating_add(i32::try_from(replaced_frames).unwrap_or(i32::MAX)),
             );
         }
-        self.received_universe.set(ctx, i32::from(frame.universe));
-        self.received_frame.set(ctx, ByteArray(frame.slots.clone()));
+        universes::project_levels(ctx, &snapshot, self.id(), group, &frame.slots);
+        self.invalidate_output_baseline(frame.universe);
         self.base.emit_incoming_traffic(ctx);
         ctx.emit_custom_event(frame.callback.event(self.id()));
         ctx.edits.retain_payload(frame);
     }
 
-    fn persist_output_slots(&mut self, ctx: &mut ProcessCtx) {
-        if self.output_frame.get_ref().as_slice() == self.output_slots.as_slice() {
-            return;
-        }
-        let value = ParamValue::Bytes(self.output_slots.clone());
-        self.output_frame.apply_runtime_value(&value);
-        ctx.set_param_from(
-            self.id(),
-            self.output_frame.id(),
-            value,
-            golden_core::parameter::ParameterEventBehaviour::Coalesce,
-        );
-    }
-
     fn on_param_change_inner(&mut self, ctx: &mut ProcessCtx, param: NodeId) {
-        if param == self.output_frame.id()
-            && matches!(ctx.current_event().map(|event| &event.kind), Some(golden_core::events::EventKind::ParamChanged { source: Some(source), .. }) if *source == self.id())
-        {
-            return;
+        if let Some(snapshot) = ctx.tree_snapshot_arc() {
+            if snapshot
+                .node(param)
+                .and_then(|node| node.parent)
+                .is_some_and(|parent| universes::list_id(&snapshot, self.id()) == Some(parent))
+            {
+                self.mark_universes_dirty();
+            } else if let Some((universe, channel)) = universes::channel_address(&snapshot, self.id(), param) {
+                if let Err(error) = self.capture_channel_change(ctx, universe, channel) {
+                    self.set_transport_warning(ctx, &error);
+                }
+                return;
+            }
         }
-        if [
-            self.network_interface.id(),
-            self.receive_enabled.id(),
-            self.listen_port.id(),
-            self.destination.id(),
-            self.universe.id(),
-        ]
-        .contains(&param)
-        {
+        if self.active_configuration_contains(param) {
+            if self.transport_config().ok().flatten().as_ref() != self.last_transport_config.as_ref() {
+                self.stop_transport();
+                self.clear_output();
+            }
             self.transport_dirty = true;
             self.retry_at = None;
             self.request_service();
         }
-        if param == self.receive_enabled.id() {
-            self.base.set_data_capabilities(
-                ctx,
-                crate::app::module::ModuleDataCapabilities::new(self.receive_enabled.get(), true),
-            );
+        if [
+            self.transport_type.id(),
+            self.usb_profile.id(),
+            self.usb_receive.id(),
+            self.receive_enabled.id(),
+        ]
+        .contains(&param)
+        {
+            self.settings_dirty = true;
+            self.sync_settings(ctx);
         }
-        if param == self.output_frame.id() {
-            if let Err(error) = self.capture_property_output(ctx) {
-                self.set_transport_warning(ctx, &error);
-            }
+        if param == self.transport_type.id() {
+            self.mark_universes_dirty();
         }
-        if param == self.priority.id() {
+        if param == self.priority.id() && self.protocol() == DmxProtocol::Sacn {
             if let Err(error) = self.capture_priority_output(ctx) {
                 self.set_transport_warning(ctx, &error);
             }
         }
     }
-
-    fn script_descriptor_for_node(&self, node_data: &NodeData, node_type: &str) -> NodeScriptDescriptor {
-        crate::app::module::script_api::descriptor_for_node(node_data, node_type, DMX_SCRIPT_METHODS)
-    }
 }
 
-#[node("dmx_module_base", via = base, from_struct)]
-impl Node for DmxModuleBase {
+#[golden_core::item("module", node = "dmx_module", via = base, from_struct, menu_path = ["Lighting"])]
+impl Node for DmxModule {
+    fn project_create(node_type: &str) -> Option<Self> {
+        (node_type == Self::NODE_TYPE).then(Self::create)
+    }
+
     fn init(&mut self, ctx: &mut ProcessCtx) {
         self.base.init(ctx);
         if let Err(error) = self.register_service(ctx) {
@@ -453,26 +543,42 @@ impl Node for DmxModuleBase {
         self.base.configure_command_tester(ctx, DMX_COMMAND_TYPES);
         crate::app::module::enable_module_authoring(self.node_data_mut());
         self.transport_dirty = true;
-        self.base.set_data_capabilities(
-            ctx,
-            crate::app::module::ModuleDataCapabilities::new(self.receive_enabled.get(), true),
-        );
     }
 
-    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, context: NodeCreationContext) {
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _context: NodeCreationContext) {
         if let Err(error) = self.register_service(ctx) {
             self.set_transport_warning(ctx, &error);
             return;
         }
-        if context == NodeCreationContext::Fresh {
-            self.initialize_fresh_defaults(ctx);
-        }
-        self.base.set_data_capabilities(
-            ctx,
-            crate::app::module::ModuleDataCapabilities::new(self.receive_enabled.get(), true),
-        );
+        self.settings_dirty = true;
+        self.mark_universes_dirty();
+        self.sync_settings(ctx);
         self.transport_dirty = true;
         self.request_service();
+    }
+
+    fn on_child_added(&mut self, ctx: &mut ProcessCtx, parent: NodeId, child: NodeId) {
+        self.on_universe_structure_changed(ctx, parent, child);
+    }
+
+    fn on_child_removed(&mut self, ctx: &mut ProcessCtx, parent: NodeId, child: NodeId) {
+        self.on_universe_structure_changed(ctx, parent, child);
+    }
+
+    fn on_child_reordered(&mut self, ctx: &mut ProcessCtx, parent: NodeId, child: NodeId) {
+        self.on_universe_structure_changed(ctx, parent, child);
+    }
+
+    fn on_child_replaced(&mut self, ctx: &mut ProcessCtx, parent: NodeId, _old: NodeId, new: NodeId) {
+        self.on_universe_structure_changed(ctx, parent, new);
+    }
+
+    fn on_child_moved(&mut self, ctx: &mut ProcessCtx, _child: NodeId, old_parent: NodeId, new_parent: NodeId) {
+        if let Some(snapshot) = ctx.tree_snapshot() {
+            if universes::list_id(snapshot, self.id()).is_some_and(|id| id == old_parent || id == new_parent) {
+                self.mark_universes_dirty();
+            }
+        }
     }
 
     fn update(&mut self, ctx: &mut ProcessCtx) {
@@ -494,7 +600,7 @@ impl Node for DmxModuleBase {
     }
 
     fn execution_rule(&self) -> NodeExecutionRule {
-        NodeExecutionRule::passive().with_compiled_kernel(self.compiled_kernel())
+        NodeExecutionRule::passive().with_compiled_kernel(DMX_COMPILED_KERNEL)
     }
     fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
         self.service_io(ctx);
@@ -503,7 +609,11 @@ impl Node for DmxModuleBase {
         self.service_needs_snapshot()
     }
     fn worker_wake_when_disabled(&self) -> bool {
-        self.transport.is_some() || !self.pending_sends.is_empty()
+        self.settings_dirty
+            || self.universes_dirty
+            || self.protocol() == DmxProtocol::Usb
+            || self.transport.is_some()
+            || !self.pending_sends.is_empty()
     }
 
     fn child_event_interest_depth(&self, _event: &Event) -> u32 {
@@ -511,7 +621,7 @@ impl Node for DmxModuleBase {
     }
 
     fn engine_script_descriptor(&self) -> NodeScriptDescriptor {
-        self.script_descriptor_for_node(self.node_data(), self.get_type())
+        crate::app::module::script_api::descriptor_for_node(self.node_data(), self.get_type(), DMX_SCRIPT_METHODS)
     }
 
     fn engine_call_script_method(
@@ -542,6 +652,7 @@ impl Node for DmxModuleBase {
             self.request_service();
         } else {
             self.clear_output();
+            self.dirty_channels.clear();
             self.stop_transport();
             self.last_transport_config = None;
             self.transport_dirty = false;
@@ -549,138 +660,11 @@ impl Node for DmxModuleBase {
             if let Some(wake) = &self.wake {
                 wake.cancel_deadline();
             }
+            if self.protocol() == DmxProtocol::Usb {
+                self.request_service();
+            }
             self.base.set_connected(ctx, false);
         }
-    }
-}
-
-macro_rules! delegate_dmx_module_node {
-    () => {
-        fn project_migrate_children<'a>(
-            &self,
-            children: &'a [golden_core::engine::ProjectNodeRecord],
-        ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
-            persistence::migrate_module_children(children)
-        }
-
-        fn init(&mut self, ctx: &mut ProcessCtx) {
-            self.base.init(ctx);
-        }
-
-        fn on_node_ready(&mut self, ctx: &mut ProcessCtx, context: NodeCreationContext) {
-            self.base.on_node_ready(ctx, context);
-        }
-
-        fn update(&mut self, ctx: &mut ProcessCtx) {
-            self.base.update(ctx);
-        }
-
-        fn destroy(&mut self, ctx: &mut ProcessCtx) {
-            self.base.destroy(ctx);
-        }
-
-        fn needs_update(&self) -> bool {
-            self.base.needs_update()
-        }
-
-        fn update_requires_tree_snapshot(&self) -> bool {
-            self.base.update_requires_tree_snapshot()
-        }
-        fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
-            self.base.on_worker_wake(ctx);
-        }
-        fn worker_wake_requires_tree_snapshot(&self) -> bool {
-            self.base.worker_wake_requires_tree_snapshot()
-        }
-        fn worker_wake_when_disabled(&self) -> bool {
-            self.base.worker_wake_when_disabled()
-        }
-
-        fn execution_rule(&self) -> NodeExecutionRule {
-            self.base.execution_rule()
-        }
-
-        fn child_event_interest_depth(&self, event: &Event) -> u32 {
-            self.base.child_event_interest_depth(event)
-        }
-
-        fn engine_script_descriptor(&self) -> NodeScriptDescriptor {
-            self.base
-                .script_descriptor_for_node(self.node_data(), self.get_type())
-        }
-
-        fn engine_call_script_method(
-            &mut self,
-            ctx: &mut ProcessCtx,
-            method: &str,
-            args: &[ParamValue],
-        ) -> Result<bool, String> {
-            self.base.engine_call_script_method(ctx, method, args)
-        }
-
-        fn on_param_change(&mut self, ctx: &mut ProcessCtx, param: NodeId, old_value: ParamValue) {
-            self.base.on_param_change(ctx, param, old_value);
-        }
-
-        fn on_effective_enabled_changed(&mut self, ctx: &mut ProcessCtx, enabled: bool) {
-            self.base.on_effective_enabled_changed(ctx, enabled);
-        }
-
-        fn on_custom_event(&mut self, ctx: &mut ProcessCtx, event: CustomEvent) {
-            self.base.on_custom_event(ctx, event);
-        }
-    };
-}
-
-#[node("artnet_module", label = "Art-Net")]
-pub struct ArtNetModule {
-    base: DmxModuleBase,
-}
-
-impl ArtNetModule {
-    pub fn create() -> Self {
-        Self::new(DmxModuleBase::create(DmxProtocol::ArtNet))
-    }
-}
-
-#[golden_core::item(
-    "module",
-    node = "artnet_module",
-    via = base,
-    from_struct,
-    menu_path = ["Network", "Lighting"]
-)]
-impl Node for ArtNetModule {
-    delegate_dmx_module_node!();
-
-    fn project_create(node_type: &str) -> Option<Self> {
-        (node_type == Self::NODE_TYPE).then(Self::create)
-    }
-}
-
-#[node("sacn_module", label = "sACN")]
-pub struct SacnModule {
-    base: DmxModuleBase,
-}
-
-impl SacnModule {
-    pub fn create() -> Self {
-        Self::new(DmxModuleBase::create(DmxProtocol::Sacn))
-    }
-}
-
-#[golden_core::item(
-    "module",
-    node = "sacn_module",
-    via = base,
-    from_struct,
-    menu_path = ["Network", "Lighting"]
-)]
-impl Node for SacnModule {
-    delegate_dmx_module_node!();
-
-    fn project_create(node_type: &str) -> Option<Self> {
-        (node_type == Self::NODE_TYPE).then(Self::create)
     }
 }
 
@@ -694,6 +678,7 @@ pub(crate) fn parse_destination(
         return match protocol {
             DmxProtocol::ArtNet => Err("Art-Net destination cannot be empty".to_string()),
             DmxProtocol::Sacn => Ok(None),
+            DmxProtocol::Usb => Err("USB DMX has no network destination".into()),
         };
     }
     value

@@ -4,6 +4,7 @@ import moduleCategoryHardwareIcon from './module/hardware.svg';
 import moduleCategoryControllersIcon from './module/controllers.svg';
 import moduleCategoryAudioIcon from './module/audio.svg';
 import moduleCategoryVideoIcon from './module/video.svg';
+import moduleCategoryLightingIcon from './nodes/dmx_module.svg';
 import moduleCategoryGeneratorsIcon from './module/generators.svg';
 import moduleCategorySystemIcon from './module/system.svg';
 import formulaIcon from './formula.svg';
@@ -33,6 +34,7 @@ export const appIcons: NodeIconSet = {
 		Controllers: moduleCategoryControllersIcon,
 		Audio: moduleCategoryAudioIcon,
 		Video: moduleCategoryVideoIcon,
+		Lighting: moduleCategoryLightingIcon,
 		System: moduleCategorySystemIcon,
 		Generators: moduleCategoryGeneratorsIcon
 	}

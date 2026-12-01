@@ -49,7 +49,9 @@ fn artnet_worker_sends_a_protocol_encoded_frame() {
         listen_port: 6454,
         receive_enabled: false,
         universe: 2,
+        extra_universes: Vec::new(),
         destination: Some(destination),
+        usb: None,
     });
 
     transport
@@ -83,7 +85,9 @@ fn artnet_worker_receives_latest_frame_without_an_unbounded_queue() {
         listen_port,
         receive_enabled: true,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, listen_port))),
+        usb: None,
     });
     let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let send_frame = |value| {
@@ -145,7 +149,9 @@ fn sacn_worker_round_trips_a_unicast_frame() {
         listen_port,
         receive_enabled: true,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, listen_port))),
+        usb: None,
     });
     transport
         .send(DmxFrame::with_metadata(1, 0, 110, vec![7, 8, 9]).unwrap())
@@ -188,7 +194,9 @@ fn output_queue_reports_overload_instead_of_growing_without_bound() {
         listen_port: 6454,
         receive_enabled: false,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some(destination),
+        usb: None,
     });
     let frame = DmxFrame::new(1, vec![1]).unwrap();
     let mut overload_observed = false;

@@ -4,22 +4,25 @@ use golden_core::{
 };
 
 use crate::app::{
-    AppNode, ArtNetModule, ModuleManager, SacnModule,
+    AppNode, DmxModule, ModuleManager,
     module_modules_protocol_dmx::{
         DmxCommandRequest, DmxProtocol, parse_destination, script_blackout, script_send_frame, script_set_channel,
     },
 };
 mod persistence;
 pub(super) mod service;
+mod settings;
 
 #[test]
-fn lighting_modules_are_distinct_catalog_items_with_distinct_kernels() {
-    assert_eq!(<ArtNetModule as DeclaredUserItemNode>::ITEM_NODE_TYPE, "artnet_module");
-    assert_eq!(<SacnModule as DeclaredUserItemNode>::ITEM_NODE_TYPE, "sacn_module");
-    assert_ne!(
-        ArtNetModule::create().execution_rule(),
-        SacnModule::create().execution_rule()
-    );
+fn lighting_has_one_top_level_dmx_catalog_item() {
+    let items = ModuleManager::new().user_creatable_items();
+    let lighting: Vec<_> = items
+        .iter()
+        .filter(|item| item.menu_path.iter().any(|segment| segment == "Lighting"))
+        .collect();
+    assert_eq!(lighting.len(), 1);
+    assert_eq!(lighting[0].node_type, DmxModule::ITEM_NODE_TYPE);
+    assert_eq!(lighting[0].menu_path, ["Lighting"]);
 }
 
 #[test]
@@ -60,8 +63,7 @@ fn dmx_modules_round_trip_through_sparse_project_persistence() {
         .and_then(|root| root.node_data().first_child)
         .expect("module manager should be attached under root");
 
-    engine.add_user_item(ArtNetModule::create().into(), Some(manager_id));
-    engine.add_user_item(SacnModule::create().into(), Some(manager_id));
+    engine.add_user_item(DmxModule::create().into(), Some(manager_id));
     engine.apply_edits().expect("DMX modules should attach");
     for _ in 0..4 {
         engine.apply_edits().expect("DMX defaults should materialize");
@@ -69,17 +71,14 @@ fn dmx_modules_round_trip_through_sparse_project_persistence() {
 
     let json = golden_core::app::to_sparse_project_json_pretty(&engine).expect("DMX project should encode");
     let reopened = golden_core::app::from_sparse_project_json::<AppNode>(&json).expect("DMX project should decode");
-    for node_type in ["artnet_module", "sacn_module"] {
-        assert_eq!(
-            reopened
-                .nodes
-                .iter()
-                .filter(|(_, node)| node.get_type() == node_type)
-                .count(),
-            1,
-            "{node_type} should survive the sparse-project round trip"
-        );
-    }
+    assert_eq!(
+        reopened
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.get_type() == DmxModule::NODE_TYPE)
+            .count(),
+        1
+    );
     let round_tripped =
         golden_core::app::to_sparse_project_json_pretty(&reopened).expect("reopened DMX project should encode");
     assert_eq!(

@@ -3,20 +3,6 @@
 use golden_core::{engine::ProjectNodeRecord, parameter::ParamValue};
 use std::borrow::Cow;
 
-pub(super) fn migrate_module_children(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
-    let mut migrated = Cow::Borrowed(children);
-    for (folder, parameter) in [("parameters", "output_frame"), ("values", "received_frame")] {
-        let Some(index) = children.iter().position(|child| decl(child) == folder) else {
-            continue;
-        };
-        let frames = migrate_frames(&children[index].children, parameter)?;
-        if let Cow::Owned(frames) = frames {
-            migrated.to_mut()[index].children = frames;
-        }
-    }
-    Ok(migrated)
-}
-
 pub(crate) fn migrate_command_children(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
     migrate_frames(children, "slots")
 }

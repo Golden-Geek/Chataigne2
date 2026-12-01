@@ -16,8 +16,35 @@ fn config(protocol: DmxProtocol) -> DmxTransportConfig {
         listen_port: protocol.default_port(),
         receive_enabled: false,
         universe: 1,
+        extra_universes: Vec::new(),
         destination: Some((Ipv4Addr::LOCALHOST, 12345).into()),
+        usb: None,
     }
+}
+
+#[test]
+fn readding_a_universe_fences_the_old_stream_and_starts_from_authored_channels() {
+    let mut continuity = UniverseContinuity::default();
+    let mut config = config(DmxProtocol::Sacn);
+    config.extra_universes.push(2);
+    let original = continuity.claim(&config);
+    let old = original.get(2).unwrap();
+    let now = Instant::now();
+    old.send(&DmxFrame::new(2, vec![23]).unwrap(), now, &mut |_, _| Ok(()))
+        .unwrap();
+    config.extra_universes.clear();
+    let _remaining = continuity.claim(&config);
+    assert!(old.terminate());
+    config.extra_universes.push(2);
+    let replacement = continuity.claim(&config);
+    let new = replacement.get(2).unwrap();
+    let now = now + Duration::from_millis(23);
+    assert!(new.needs_initial_look());
+    assert!(
+        !new.poll(now, &mut |_, _| panic!("removed look must not replay"))
+            .unwrap()
+    );
+    assert!(old.deadline(now).is_none());
 }
 
 #[derive(Debug)]
@@ -25,11 +52,11 @@ struct Packet {
     bytes: Vec<u8>,
     destination: SocketAddr,
 }
-fn capture(packets: &mut Vec<Packet>) -> impl FnMut(&[u8], SocketAddr) -> Result<(), String> + '_ {
+fn capture(packets: &mut Vec<Packet>) -> impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String> + '_ {
     |bytes, destination| {
         packets.push(Packet {
             bytes: bytes.to_vec(),
-            destination,
+            destination: destination.unwrap(),
         });
         Ok(())
     }
@@ -51,6 +78,7 @@ fn sequence(protocol: DmxProtocol, packet: &Packet) -> u8 {
             assert!(!frame.stream_terminated);
             frame.sequence_number.get()
         }
+        DmxProtocol::Usb => unreachable!("USB has no network sequence"),
     }
 }
 

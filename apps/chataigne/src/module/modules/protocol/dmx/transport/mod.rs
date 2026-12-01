@@ -3,6 +3,7 @@ use golden_io::{
     BoundedWorker, PayloadPool, RetainedPayload, RetirementPool, RevisionSource, WorkerLimits, WorkerNotifier,
 };
 use std::{
+    collections::VecDeque,
     num::NonZeroUsize,
     sync::{
         Arc, Mutex, OnceLock,
@@ -18,9 +19,12 @@ mod status;
 #[cfg(test)]
 mod tests;
 mod types;
+mod usb;
 mod worker;
+#[cfg(test)]
 pub(crate) use continuity::OutputContinuity;
-use continuity::OutputSession;
+pub(super) use continuity::UniverseContinuity;
+use continuity::{OutputSession, OutputSessions};
 use receipts::{Intent, Output};
 pub(crate) use receipts::{SendReceipt, SendStatus};
 pub(crate) use types::*;
@@ -29,7 +33,7 @@ const WORKER_COMMAND_CAPACITY: usize = 64;
 const NATIVE_LIFETIME_CAPACITY: usize = 16;
 const FRAME_WEIGHT: usize = 16 * 1024;
 struct Shared {
-    latest: Mutex<Option<RetainedPayload<ReceivedFrame>>>,
+    latest: Mutex<VecDeque<RetainedPayload<ReceivedFrame>>>,
     replaced: AtomicU64,
     ready: AtomicBool,
     running: AtomicBool,
@@ -42,7 +46,7 @@ pub(crate) struct DmxTransportHandle {
     output: PayloadPool,
     config: DmxTransportConfig,
     source: Option<RevisionSource>,
-    session: OutputSession,
+    sessions: OutputSessions,
 }
 fn lifetimes() -> &'static RetirementPool {
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
@@ -63,20 +67,50 @@ impl DmxTransportHandle {
     pub(crate) fn spawn(config: DmxTransportConfig, wake: WorkerNotifier) -> Result<Self, String> {
         Self::spawn_with_continuity(config, wake, &mut OutputContinuity::default())
     }
+    #[cfg(test)]
     pub(crate) fn spawn_with_continuity(
         config: DmxTransportConfig,
         wake: WorkerNotifier,
         continuity: &mut OutputContinuity,
     ) -> Result<Self, String> {
-        let session = continuity.claim(&config);
-        let endpoint = session.clone();
+        Self::spawn_native(config.clone(), wake, continuity.claim(&config).into())
+    }
+
+    pub(super) fn spawn_universes(
+        config: DmxTransportConfig,
+        wake: WorkerNotifier,
+        continuity: &mut UniverseContinuity,
+    ) -> Result<Self, String> {
+        validate_config(&config)?;
+        let sessions = continuity.claim(&config);
+        Self::spawn_native(config, wake, sessions)
+    }
+
+    fn spawn_native(
+        config: DmxTransportConfig,
+        wake: WorkerNotifier,
+        sessions: OutputSessions,
+    ) -> Result<Self, String> {
+        let endpoint = sessions.clone();
+        if config.usb.is_some() {
+            let session = endpoint.get(config.universe).expect("configured USB universe").clone();
+            return Self::spawn_using_session(
+                config,
+                wake,
+                lifetimes(),
+                payloads(false)?,
+                payloads(true)?,
+                sessions,
+                move |config| usb::UsbEndpoint::open(config, session),
+            );
+        }
         Self::spawn_using_session(
             config,
             wake,
             lifetimes(),
             payloads(false)?,
             payloads(true)?,
-            session,
+            sessions,
             move |config| native::WorkerEndpoint::open(config, endpoint),
         )
     }
@@ -98,12 +132,13 @@ impl DmxTransportHandle {
         lifetimes: &RetirementPool,
         output: PayloadPool,
         input: PayloadPool,
-        session: OutputSession,
+        sessions: impl Into<OutputSessions>,
         open: impl FnOnce(&DmxTransportConfig) -> Result<E, String> + Send + 'static,
     ) -> Result<Self, String> {
         validate_config(&config)?;
+        let sessions = sessions.into();
         let shared = Arc::new(Shared {
-            latest: Mutex::new(None),
+            latest: Mutex::new(VecDeque::new()),
             replaced: AtomicU64::new(0),
             ready: AtomicBool::new(false),
             running: AtomicBool::new(true),
@@ -114,7 +149,7 @@ impl DmxTransportHandle {
         let guard = source.reader().guard_at(0);
         let state = shared.clone();
         let native = config.clone();
-        let native_session = session.clone();
+        let native_sessions = sessions.clone();
         let worker = BoundedWorker::spawn_notified(
             "dmx-transport",
             lifetimes,
@@ -125,7 +160,7 @@ impl DmxTransportHandle {
                 event_weight: 1,
             },
             wake,
-            move |ctx| worker::run(ctx, native, state, input, guard, native_session, open),
+            move |ctx| worker::run(ctx, native, state, input, guard, native_sessions, open),
         )
         .map_err(|error| error.to_string())?;
         Ok(Self {
@@ -134,14 +169,23 @@ impl DmxTransportHandle {
             output,
             config,
             source: Some(source),
-            session,
+            sessions,
         })
     }
-    pub(crate) fn needs_initial_look(&self) -> bool {
-        self.is_ready() && self.session.needs_initial_look()
+    pub(super) fn initial_look_universe(&self) -> Option<u16> {
+        if !self.config.can_send() || !self.is_ready() {
+            return None;
+        }
+        self.config.universes().find(|&universe| {
+            self.sessions
+                .get(universe)
+                .is_some_and(|session| session.needs_initial_look())
+        })
     }
-    pub(crate) fn finish_initial_look(&self) {
-        self.session.finish_initial_look();
+    pub(super) fn finish_initial_look(&self, universe: u16) {
+        if let Some(session) = self.sessions.get(universe) {
+            session.finish_initial_look();
+        }
     }
     #[cfg(test)]
     pub(crate) fn send(&self, frame: DmxFrame) -> Result<SendReceipt, String> {
@@ -160,27 +204,34 @@ impl DmxTransportHandle {
         source: Option<RetainedPayload<super::outgoing::Prepared>>,
     ) -> Result<SendReceipt, String> {
         validate_frame(&frame, self.config.protocol)?;
-        if frame.universe != self.config.universe {
-            return Err("DMX frame belongs to another configured universe".into());
+        if self.sessions.get(frame.universe).is_none() {
+            return Err("DMX frame targets an unconfigured universe".into());
         }
         self.admit(Intent::Frame(frame), source)
     }
     pub(super) fn send_priority(
         &self,
+        universe: u16,
         priority: u8,
         source: RetainedPayload<super::outgoing::Prepared>,
     ) -> Result<SendReceipt, String> {
         if priority > 200 {
             return Err("DMX priority exceeds 200".into());
         }
-        self.admit(Intent::Priority(priority), Some(source))
+        self.admit(
+            Intent::Priority {
+                universe,
+                value: priority,
+            },
+            Some(source),
+        )
     }
     fn admit(
         &self,
         intent: Intent,
         source: Option<RetainedPayload<super::outgoing::Prepared>>,
     ) -> Result<SendReceipt, String> {
-        let initializes = matches!(intent, Intent::Frame(_));
+        let initializes = matches!(intent, Intent::Frame(_)).then(|| intent.universe());
         if !self.is_ready() {
             return Err("DMX endpoint is opening or stopped; frame was not admitted".into());
         }
@@ -201,8 +252,8 @@ impl DmxTransportHandle {
                     "DMX worker is not running"
                 }
             })?;
-        if initializes {
-            self.session.finish_initial_look();
+        if let Some(universe) = initializes {
+            self.finish_initial_look(universe);
         }
         Ok(receipt)
     }
@@ -216,11 +267,12 @@ impl DmxTransportHandle {
         self.shared.running.load(Ordering::Acquire)
     }
     pub(crate) fn has_frame(&self) -> bool {
-        self.shared
+        !self
+            .shared
             .latest
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .is_some()
+            .is_empty()
     }
     pub(crate) fn has_pending(&self) -> bool {
         self.has_frame()
@@ -245,7 +297,7 @@ impl DmxTransportHandle {
             .latest
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .take()
+            .pop_front()
     }
     #[cfg(test)]
     pub(crate) fn take_latest_event(&self) -> Option<DmxWorkerEvent> {
@@ -268,8 +320,23 @@ impl Drop for DmxTransportHandle {
 }
 
 fn validate_config(config: &DmxTransportConfig) -> Result<(), String> {
-    if config.universe == 0 || config.universe > config.protocol.maximum_universe() {
-        return Err("DMX configured universe is out of range".into());
+    let mut universes = std::collections::BTreeSet::new();
+    if config.extra_universes.len() >= super::universes::MAX_UNIVERSES
+        || config
+            .universes()
+            .any(|number| !(1..=config.protocol.maximum_universe()).contains(&number) || !universes.insert(number))
+    {
+        return Err("DMX configured universes must be unique and within the transport range".into());
+    }
+    if let Some(usb) = &config.usb {
+        return if config.protocol == DmxProtocol::Usb && (!config.receive_enabled || usb.can_receive()) {
+            Ok(())
+        } else {
+            Err("Invalid USB DMX configuration".into())
+        };
+    }
+    if config.protocol == DmxProtocol::Usb {
+        return Err("USB DMX needs a device".into());
     }
     if config.receive_enabled && config.listen_port == 0 {
         return Err("DMX input port must be non-zero".into());

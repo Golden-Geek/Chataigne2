@@ -19,6 +19,10 @@ pub(crate) const DMX_COMMAND_TYPES: &[&str] = &[
 
 #[node("dmx_set_channel_command", label = "Set DMX Channel")]
 #[children(
+    universe: i32 = 0 [0..63999] (
+        label = "Universe",
+        description = "Configured universe number. Use 0 for the first listed universe or USB."
+    );
     channel: i32 = 1 [1..512] (
         label = "Channel",
         description = "One-based DMX channel to update."
@@ -72,6 +76,10 @@ impl Node for DmxSetChannelCommand {
 
 #[node("dmx_send_frame_command", label = "Send DMX Frame")]
 #[children(
+    universe: i32 = 0 [0..63999] (
+        label = "Universe",
+        description = "Configured universe number. Use 0 for the first listed universe or USB."
+    );
     slots: ByteArray = ByteArray::default() (
         label = "Channels",
         description = "Byte array containing up to 512 channel values in the 0..255 range."
@@ -128,6 +136,10 @@ impl Node for DmxSendFrameCommand {
 
 #[node("dmx_set_channels_command", label = "Set DMX Channels")]
 #[children(
+    universe: i32 = 0 [0..63999] (
+        label = "Universe",
+        description = "Configured universe number. Use 0 for the first listed universe or USB."
+    );
     channel: i32 = 1 [1..512] (
         label = "Starting Channel",
         description = "One-based first channel of the contiguous update."
@@ -172,6 +184,12 @@ impl Node for DmxSetChannelsCommand {
 }
 
 #[node("dmx_blackout_command", label = "Blackout DMX")]
+#[children(
+    universe: i32 = 0 [0..63999] (
+        label = "Universe",
+        description = "Configured universe number. Use 0 for the first listed universe or USB."
+    );
+)]
 pub struct DmxBlackoutCommand {
     base: crate::app::ModuleCommandBase,
 }
@@ -227,7 +245,7 @@ fn run_command(ctx: &mut ProcessCtx, command_id: NodeId, event: Option<CustomEve
         &snapshot,
         command_id,
         event,
-        &["artnet_module", "sacn_module"],
+        &[crate::app::DmxModule::NODE_TYPE],
     )
     .and_then(|invocation| crate::app::queue_dmx_command(ctx, invocation));
     if let Err(error) = result {

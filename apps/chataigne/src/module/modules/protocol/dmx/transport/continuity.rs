@@ -1,7 +1,9 @@
 //! Protocol state outlives sockets. Only native workers lock it or submit datagrams.
 
+use super::super::settings::UsbConfig;
 use super::{DmxFrame, DmxProtocol, DmxTransportConfig, NATIVE_LIFETIME_CAPACITY, output::ClockedOutput};
 use std::{
+    collections::BTreeMap,
     net::SocketAddr,
     sync::{
         Arc, Mutex, Weak,
@@ -14,7 +16,12 @@ use std::{
 mod tests;
 
 #[derive(Clone, PartialEq, Eq)]
-struct StreamKey(DmxProtocol, [u8; 16], u16);
+struct StreamKey {
+    protocol: DmxProtocol,
+    source_id: [u8; 16],
+    universe: u16,
+    usb: Option<(UsbConfig, bool)>,
+}
 
 #[derive(Default)]
 struct Gate {
@@ -48,12 +55,94 @@ pub(crate) struct OutputContinuity {
     retiring: Vec<Weak<Stream>>,
 }
 
+#[derive(Default)]
+pub(in super::super) struct UniverseContinuity {
+    universes: BTreeMap<u16, OutputContinuity>,
+    priority: Option<u8>,
+}
+
+impl UniverseContinuity {
+    pub(super) fn claim(&mut self, config: &DmxTransportConfig) -> OutputSessions {
+        self.retire_missing(|number| config.universes().any(|universe| universe == number));
+        OutputSessions(Arc::new(
+            config
+                .universes()
+                .map(|universe| {
+                    let continuity = self.universes.entry(universe).or_default();
+                    if let Some(priority) = self.priority {
+                        continuity.set_priority(priority);
+                    }
+                    (universe, continuity.claim(&config.for_universe(universe)))
+                })
+                .collect(),
+        ))
+    }
+
+    pub(in super::super) fn retire_missing(&mut self, active: impl Fn(u16) -> bool) {
+        self.universes.retain(|&universe, continuity| {
+            if active(universe) {
+                return true;
+            }
+            if continuity.has_native_session() {
+                // A quickly re-added universe must still fence old termination.
+                continuity.restart_from_authored();
+                return true;
+            }
+            false
+        });
+    }
+
+    pub(in super::super) fn set_priority(&mut self, priority: u8) {
+        self.priority = Some(priority);
+        for continuity in self.universes.values_mut() {
+            continuity.set_priority(priority);
+        }
+    }
+
+    pub(in super::super) fn restart_from_authored(&mut self) {
+        for continuity in self.universes.values_mut() {
+            continuity.restart_from_authored();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct OutputSessions(Arc<BTreeMap<u16, OutputSession>>);
+
+impl OutputSessions {
+    pub(super) fn get(&self, universe: u16) -> Option<&OutputSession> {
+        self.0.get(&universe)
+    }
+
+    pub(super) fn iter(&self) -> impl Iterator<Item = (u16, &OutputSession)> {
+        self.0.iter().map(|(&number, session)| (number, session))
+    }
+}
+
+impl From<OutputSession> for OutputSessions {
+    fn from(session: OutputSession) -> Self {
+        Self(Arc::new(BTreeMap::from([(session.config.universe, session)])))
+    }
+}
+
 impl OutputContinuity {
+    fn has_native_session(&self) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|stream| Arc::strong_count(stream) > 1)
+            || self.retiring.iter().any(|stream| stream.strong_count() > 0)
+    }
+
     pub(crate) fn set_priority(&mut self, priority: u8) {
         self.gate.priority.store(u16::from(priority) + 1, Ordering::Release);
     }
     pub(super) fn claim(&mut self, config: &DmxTransportConfig) -> OutputSession {
-        let key = StreamKey(config.protocol, config.source_id, config.universe);
+        let key = StreamKey {
+            protocol: config.protocol,
+            source_id: config.source_id,
+            universe: config.universe,
+            usb: config.usb.clone().map(|usb| (usb, config.receive_enabled)),
+        };
         self.retiring.retain(|stream| stream.strong_count() != 0);
         let stream = self
             .current
@@ -182,8 +271,8 @@ impl OutputSession {
     fn emit(
         &self,
         bytes: &[u8],
-        destination: SocketAddr,
-        emit: &mut impl FnMut(&[u8], SocketAddr) -> Result<(), String>,
+        destination: Option<SocketAddr>,
+        emit: &mut impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String>,
     ) -> Result<(), String> {
         // Different stream keys use different protocol locks. Serialize their final native
         // submissions as well, so a preempted retiring sender cannot follow its replacement.
@@ -198,7 +287,7 @@ impl OutputSession {
         &self,
         frame: &DmxFrame,
         now: Instant,
-        emit: &mut impl FnMut(&[u8], SocketAddr) -> Result<(), String>,
+        emit: &mut impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String>,
     ) -> Result<(), String> {
         self.finish_initial_look();
         let mut state = self.stream.state.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -252,7 +341,7 @@ impl OutputSession {
     pub(super) fn poll(
         &self,
         now: Instant,
-        emit: &mut impl FnMut(&[u8], SocketAddr) -> Result<(), String>,
+        emit: &mut impl FnMut(&[u8], Option<SocketAddr>) -> Result<(), String>,
     ) -> Result<bool, String> {
         let mut state = self.stream.state.lock().unwrap_or_else(|poison| poison.into_inner());
         let state = self.state(&mut state, now)?;
