@@ -75,31 +75,131 @@ const KINECT2_MODULE_COMMAND_TYPES: &[&str] = &[];
             );
         }
         folder(joints, label = "Joints", collapsed = true) {
-            spine_base: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Spine Base", read_only = true);
-            spine_mid: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Spine Mid", read_only = true);
-            neck: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Neck", read_only = true);
-            head: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Head", read_only = true);
-            shoulder_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Shoulder Left", read_only = true);
-            elbow_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Elbow Left", read_only = true);
-            wrist_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Wrist Left", read_only = true);
-            hand_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hand Left", read_only = true);
-            shoulder_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Shoulder Right", read_only = true);
-            elbow_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Elbow Right", read_only = true);
-            wrist_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Wrist Right", read_only = true);
-            hand_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hand Right", read_only = true);
-            hip_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hip Left", read_only = true);
-            knee_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Knee Left", read_only = true);
-            ankle_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Ankle Left", read_only = true);
-            foot_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Foot Left", read_only = true);
-            hip_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hip Right", read_only = true);
-            knee_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Knee Right", read_only = true);
-            ankle_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Ankle Right", read_only = true);
-            foot_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Foot Right", read_only = true);
-            spine_shoulder: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Spine Shoulder", read_only = true);
-            hand_tip_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hand Tip Left", read_only = true);
-            thumb_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Thumb Left", read_only = true);
-            hand_tip_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Hand Tip Right", read_only = true);
-            thumb_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (label = "Thumb Right", read_only = true);
+            spine_base: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Spine Base",
+                description = "3D position of the base of the spine in the selected Reference Space.",
+                read_only = true
+            );
+            spine_mid: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Spine Mid",
+                description = "3D position of the middle of the spine in the selected Reference Space.",
+                read_only = true
+            );
+            neck: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Neck",
+                description = "3D position of the neck in the selected Reference Space.",
+                read_only = true
+            );
+            head: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Head",
+                description = "3D position of the head in the selected Reference Space.",
+                read_only = true
+            );
+            shoulder_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Shoulder Left",
+                description = "3D position of the left shoulder in the selected Reference Space.",
+                read_only = true
+            );
+            elbow_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Elbow Left",
+                description = "3D position of the left elbow in the selected Reference Space.",
+                read_only = true
+            );
+            wrist_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Wrist Left",
+                description = "3D position of the left wrist in the selected Reference Space.",
+                read_only = true
+            );
+            hand_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hand Left",
+                description = "3D position of the left hand in the selected Reference Space.",
+                read_only = true
+            );
+            shoulder_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Shoulder Right",
+                description = "3D position of the right shoulder in the selected Reference Space.",
+                read_only = true
+            );
+            elbow_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Elbow Right",
+                description = "3D position of the right elbow in the selected Reference Space.",
+                read_only = true
+            );
+            wrist_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Wrist Right",
+                description = "3D position of the right wrist in the selected Reference Space.",
+                read_only = true
+            );
+            hand_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hand Right",
+                description = "3D position of the right hand in the selected Reference Space.",
+                read_only = true
+            );
+            hip_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hip Left",
+                description = "3D position of the left hip in the selected Reference Space.",
+                read_only = true
+            );
+            knee_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Knee Left",
+                description = "3D position of the left knee in the selected Reference Space.",
+                read_only = true
+            );
+            ankle_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Ankle Left",
+                description = "3D position of the left ankle in the selected Reference Space.",
+                read_only = true
+            );
+            foot_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Foot Left",
+                description = "3D position of the left foot in the selected Reference Space.",
+                read_only = true
+            );
+            hip_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hip Right",
+                description = "3D position of the right hip in the selected Reference Space.",
+                read_only = true
+            );
+            knee_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Knee Right",
+                description = "3D position of the right knee in the selected Reference Space.",
+                read_only = true
+            );
+            ankle_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Ankle Right",
+                description = "3D position of the right ankle in the selected Reference Space.",
+                read_only = true
+            );
+            foot_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Foot Right",
+                description = "3D position of the right foot in the selected Reference Space.",
+                read_only = true
+            );
+            spine_shoulder: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Spine Shoulder",
+                description = "3D position of the center of the shoulders in the selected Reference Space.",
+                read_only = true
+            );
+            hand_tip_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hand Tip Left",
+                description = "3D position of the left hand tip in the selected Reference Space.",
+                read_only = true
+            );
+            thumb_left: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Thumb Left",
+                description = "3D position of the left thumb in the selected Reference Space.",
+                read_only = true
+            );
+            hand_tip_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Hand Tip Right",
+                description = "3D position of the right hand tip in the selected Reference Space.",
+                read_only = true
+            );
+            thumb_right: Vec3 = (0.0, 0.0, 0.0) [(-10.0,-10.0,-10.0)..(10.0,10.0,10.0)] (
+                label = "Thumb Right",
+                description = "3D position of the right thumb in the selected Reference Space.",
+                read_only = true
+            );
         }
         [base_children];
     }

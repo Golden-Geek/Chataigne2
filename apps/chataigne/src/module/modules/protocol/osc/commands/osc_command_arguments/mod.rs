@@ -67,6 +67,10 @@ impl Node for OscCommandArguments {
 fn create_argument_parameter(label: &str, value: ParamValue) -> Parameter {
     let mut parameter = Parameter::new(label, value, ParameterChangeCheck::ValueChange);
     crate::app::module::enable_module_authoring(parameter.node_data_mut());
+    parameter.node_data_mut().meta.set_declared_description(
+        "osc_command::argument",
+        "Value sent at this position in the OSC message's argument list.",
+    );
     parameter
 }
 

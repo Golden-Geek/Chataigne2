@@ -686,6 +686,10 @@ fn create_client_info_param(client_id: &str, info: &str) -> Parameter {
     );
     crate::app::module::enable_module_authoring(parameter.node_data_mut());
     parameter.node_data_mut().meta.user_permissions = golden_core::node::NodeUserPermissions::none();
+    parameter.node_data_mut().meta.set_declared_description(
+        "websocket_server::connected_client",
+        "Connection information for this WebSocket client.",
+    );
     parameter
 }
 

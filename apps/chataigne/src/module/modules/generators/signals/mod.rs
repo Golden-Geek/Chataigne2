@@ -793,6 +793,10 @@ fn signal_values_tree(config: &SignalConfig) -> NodeTree {
 fn signal_value_param(label: &str, decl_id: &str, value: ParamValue, config: &SignalConfig) -> Parameter {
     let mut parameter = read_only_param(label, decl_id, value);
     parameter.constraints = signal_value_constraints(config);
+    parameter.node_data_mut().meta.set_declared_description(
+        "signals::output",
+        "Current generated signal value within the configured output range.",
+    );
     parameter
 }
 

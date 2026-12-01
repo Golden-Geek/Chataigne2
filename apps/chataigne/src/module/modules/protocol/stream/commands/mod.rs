@@ -335,6 +335,10 @@ impl Node for StreamingSendValuesAsJsonCommand {
 fn create_value_parameter(label: &str, value: ParamValue) -> Parameter {
     let mut parameter = Parameter::new(label, value, ParameterChangeCheck::ValueChange);
     crate::app::module::enable_module_authoring(parameter.node_data_mut());
+    parameter.node_data_mut().meta.set_declared_description(
+        "stream_command::value",
+        "Value serialized into the outgoing message using this command's format.",
+    );
     parameter
 }
 

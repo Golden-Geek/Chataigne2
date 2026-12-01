@@ -22,6 +22,10 @@ pub(super) fn source_value_param(
         source_value_uuid(target.item_uuid, source.item_uuid),
         ParamValue::Float(value),
     );
+    parameter.node_data_mut().meta.set_declared_description(
+        "spatializer::source_value",
+        "Influence of this source on the enclosing target, from 0 to 1.",
+    );
     parameter.constraints = unit_value_constraints();
     parameter
 }
@@ -36,6 +40,10 @@ pub(super) fn target_value_param(
         target.value_decl_id.as_str(),
         target_value_uuid(source.item_uuid, target.item_uuid),
         ParamValue::Float(value),
+    );
+    parameter.node_data_mut().meta.set_declared_description(
+        "spatializer::target_value",
+        "Influence of the enclosing source on this target, from 0 to 1.",
     );
     parameter.constraints = unit_value_constraints();
     parameter
@@ -63,6 +71,10 @@ pub(super) fn position_param(dimension: SpatializerDimension, position: SpatialP
     let meta = &mut parameter.node_data_mut().meta;
     meta.decl_id = DeclId(dimension.position_decl_id().to_string());
     meta.short_name = dimension.position_decl_id().to_string();
+    meta.set_declared_description(
+        "spatializer_endpoint::position",
+        "Coordinates of this source or target in the selected spatial dimensions.",
+    );
     parameter
 }
 
@@ -77,6 +89,10 @@ pub(super) fn radius_param(radius: f64) -> Parameter {
     let meta = &mut parameter.node_data_mut().meta;
     meta.decl_id = DeclId(RADIUS_DECL_ID.to_string());
     meta.short_name = RADIUS_DECL_ID.to_string();
+    meta.set_declared_description(
+        "spatializer_endpoint::radius",
+        "Distance from the center used to calculate influence or overlap, depending on the selected mode.",
+    );
     parameter
 }
 
@@ -91,6 +107,10 @@ pub(super) fn freeze_radius_param(radius: f64) -> Parameter {
     let meta = &mut parameter.node_data_mut().meta;
     meta.decl_id = DeclId(FREEZE_RADIUS_DECL_ID.to_string());
     meta.short_name = FREEZE_RADIUS_DECL_ID.to_string();
+    meta.set_declared_description(
+        "spatializer_endpoint::freeze_radius",
+        "Distance from this target within which Voronoi influence settles on the nearest frozen target.",
+    );
     parameter
 }
 

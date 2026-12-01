@@ -120,15 +120,51 @@ const KEYBOARD_SCRIPT_METHODS: &[&str] = &["tapKey", "pressKey", "releaseKey"];
             );
         }
         folder(modifiers, label = "Modifiers") {
-            left_shift: bool = false (label = "Left Shift", read_only = true);
-            right_shift: bool = false (label = "Right Shift", read_only = true);
-            left_control: bool = false (label = "Left Control", read_only = true);
-            right_control: bool = false (label = "Right Control", read_only = true);
-            left_alt: bool = false (label = "Left Alt", read_only = true);
-            right_alt: bool = false (label = "Right Alt", read_only = true);
-            left_meta: bool = false (label = "Left Meta", read_only = true);
-            right_meta: bool = false (label = "Right Meta", read_only = true);
-            caps_lock: bool = false (label = "Caps Lock", read_only = true);
+            left_shift: bool = false (
+                label = "Left Shift",
+                description = "True while the Left Shift key is held.",
+                read_only = true
+            );
+            right_shift: bool = false (
+                label = "Right Shift",
+                description = "True while the Right Shift key is held.",
+                read_only = true
+            );
+            left_control: bool = false (
+                label = "Left Control",
+                description = "True while the Left Control key is held.",
+                read_only = true
+            );
+            right_control: bool = false (
+                label = "Right Control",
+                description = "True while the Right Control key is held.",
+                read_only = true
+            );
+            left_alt: bool = false (
+                label = "Left Alt",
+                description = "True while the Left Alt key is held.",
+                read_only = true
+            );
+            right_alt: bool = false (
+                label = "Right Alt",
+                description = "True while the Right Alt key is held.",
+                read_only = true
+            );
+            left_meta: bool = false (
+                label = "Left Meta",
+                description = "True while the Left Meta key is held.",
+                read_only = true
+            );
+            right_meta: bool = false (
+                label = "Right Meta",
+                description = "True while the Right Meta key is held.",
+                read_only = true
+            );
+            caps_lock: bool = false (
+                label = "Caps Lock",
+                description = "True while the Caps Lock key is held.",
+                read_only = true
+            );
         }
         [base_children];
     }

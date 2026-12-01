@@ -132,10 +132,12 @@ impl Node for SoundCardOutputRouteList {
 #[children(
     physical_channel: String = "input:0".to_string() (
         label = "Device Channel",
+        description = "Hardware input channel that supplies this route.",
         read_only = true
     );
     channel: NodeReference = input_channel_reference() (
         label = "Input Channel",
+        description = "Logical input channel that receives audio from this device channel.",
         read_only = true,
         reference_target_kind = ReferenceTargetKind::AnyNode,
         reference_allowed_node_types = vec!["float".to_string()],
@@ -178,6 +180,7 @@ impl Node for SoundCardInputRoute {
 #[children(
     channel: NodeReference = output_channel_reference() (
         label = "Output Channel",
+        description = "Logical output channel that supplies audio to this device channel.",
         read_only = true,
         reference_target_kind = ReferenceTargetKind::AnyNode,
         reference_allowed_node_types = vec!["float".to_string()],
@@ -185,6 +188,7 @@ impl Node for SoundCardInputRoute {
     );
     physical_channel: String = "output:0".to_string() (
         label = "Device Channel",
+        description = "Hardware output channel that receives audio from this route.",
         read_only = true
     );
 )]
@@ -223,7 +227,8 @@ impl Node for SoundCardOutputRoute {
 #[node("sound_card_input_parameters", label = "Input")]
 #[children(
     master_gain_db: f64 = 0.0 [-120.0..24.0] (
-        label = "Master Input Gain"
+        label = "Master Input Gain",
+        description = "Gain applied to all input channels, in decibels."
     );
     node channels: SoundCardInputChannelList = SoundCardInputChannelList::new() (
         label = "Channels"
@@ -253,7 +258,8 @@ impl Node for SoundCardInputParameters {
 #[node("sound_card_output_parameters", label = "Output")]
 #[children(
     master_gain_db: f64 = 0.0 [-120.0..24.0] (
-        label = "Master Output Gain"
+        label = "Master Output Gain",
+        description = "Gain applied to all output channels, in decibels."
     );
     node channels: SoundCardOutputChannelList = SoundCardOutputChannelList::new() (
         label = "Channels"
@@ -328,6 +334,7 @@ impl Node for SoundCardOutputChannelList {
 #[children(
     master_level: f64 = 0.0 [0.0..1.0] (
         label = "Master Input Level",
+        description = "Highest RMS level across the input channels, from 0 to 1.",
         read_only = true
     );
     node channels: SoundCardChannelValueList = SoundCardChannelValueList::new() (
@@ -359,6 +366,7 @@ impl Node for SoundCardInputValues {
 #[children(
     master_level: f64 = 0.0 [0.0..1.0] (
         label = "Master Output Level",
+        description = "Highest RMS level across the output channels, from 0 to 1.",
         read_only = true
     );
     node channels: SoundCardChannelValueList = SoundCardChannelValueList::new() (
@@ -412,26 +420,32 @@ impl Node for SoundCardChannelValueList {
 #[children(
     valid: bool = false (
         label = "Valid",
+        description = "Whether the detector has a usable pitch estimate.",
         read_only = true
     );
     frequency_hz: f64 = 0.0 (
         label = "Frequency",
+        description = "Estimated fundamental frequency in hertz.",
         read_only = true
     );
     confidence: f64 = 0.0 (
         label = "Confidence",
+        description = "Confidence in the current pitch estimate, from 0 to 1.",
         read_only = true
     );
     midi_note: f64 = 0.0 (
         label = "MIDI Note",
+        description = "Estimated pitch as a MIDI note number. The fractional part captures pitch between semitones.",
         read_only = true
     );
     note_name: String = String::new() (
         label = "Note Name",
+        description = "Name and octave of the nearest musical note.",
         read_only = true
     );
     cents: f64 = 0.0 (
         label = "Cents",
+        description = "Pitch offset in cents from the nearest semitone.",
         read_only = true
     );
 )]

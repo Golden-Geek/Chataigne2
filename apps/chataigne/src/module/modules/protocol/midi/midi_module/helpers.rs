@@ -51,6 +51,10 @@ pub(super) fn create_cc_rotary_mode_parameter(value: &'static str) -> Parameter 
         ParameterChangeCheck::ValueChange,
     );
     apply_midi_value_identity(parameter.node_data_mut(), MIDI_CC_ROTARY_MODE_DECL_ID);
+    parameter.node_data_mut().meta.set_declared_description(
+        "midi_cc::rotary_mode",
+        "How to read incoming CC values. Absolute uses the received value directly. The other modes decode relative steps.",
+    );
     parameter.constraints.enum_options = (vec![
         rotary_mode_option(ROTARY_ABSOLUTE, "Absolute", 0),
         rotary_mode_option(ROTARY_TWOS_COMPLEMENT, "Two's Complement", 1),

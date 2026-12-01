@@ -70,20 +70,24 @@ pub(crate) const PITCH_VALUES_PATH: &str = "values/pitch_detection";
         );
         input_device: Enum = NO_AUDIO_DEVICE (
             label = "Input Device",
+            description = "Audio device used to capture input. Choose None to disable capture.",
             enum_options = input_device_options(),
             dependency = audio_driver != "asio"
         );
         output_device: Enum = SYSTEM_DEFAULT_DEVICE (
             label = "Output Device",
+            description = "Audio device used for playback. Choose System Default to follow the system output.",
             enum_options = output_device_options(),
             dependency = audio_driver != "asio"
         );
         sample_rate: Enum = AUTOMATIC_CONFIGURATION (
             label = "Sample Rate",
+            description = "Requested stream sample rate in hertz. Automatic lets the audio backend choose.",
             enum_options = sample_rate_options()
         );
         buffer_size: Enum = AUTOMATIC_CONFIGURATION (
             label = "Buffer Size",
+            description = "Requested number of frames per audio buffer. Smaller buffers reduce latency and give the system less time to process audio.",
             enum_options = buffer_size_options()
         );
         node input_routing: SoundCardInputRouting = SoundCardInputRouting::new() (
@@ -107,7 +111,8 @@ pub(crate) const PITCH_VALUES_PATH: &str = "values/pitch_detection";
                 widget = "text"
             );
             pitch_detection: bool = false (
-                label = "Pitch Detection"
+                label = "Pitch Detection",
+                description = "Estimate the pitch of the captured audio and publish it under Values."
             );
         }
         [base_children];
@@ -117,10 +122,12 @@ pub(crate) const PITCH_VALUES_PATH: &str = "values/pitch_detection";
         folder(playback_status, label = "Playback Status") {
             active_voices: i32 = 0 [0..2147483647] (
                 label = "Active Voices",
+                description = "Number of playback voices currently active.",
                 read_only = true
             );
             loading_voices: i32 = 0 [0..2147483647] (
                 label = "Loading Voices",
+                description = "Number of playback voices waiting for their audio files to load.",
                 read_only = true
             );
         }

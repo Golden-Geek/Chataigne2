@@ -103,17 +103,61 @@ const JOYCON_MODULE_COMMAND_TYPES: &[&str] = &[JOYCON_VIBRATE_COMMAND_NODE_TYPE,
                 read_only = true
             );
             folder(left_buttons, label = "Buttons", collapsed = true) {
-                left_dpad_down: bool = false (label = "Down", read_only = true);
-                left_dpad_up: bool = false (label = "Up", read_only = true);
-                left_dpad_right: bool = false (label = "Right", read_only = true);
-                left_dpad_left: bool = false (label = "Left", read_only = true);
-                left_sl: bool = false (label = "SL", read_only = true);
-                left_sr: bool = false (label = "SR", read_only = true);
-                left_l: bool = false (label = "L", read_only = true);
-                left_zl: bool = false (label = "ZL", read_only = true);
-                left_minus: bool = false (label = "Minus", read_only = true);
-                left_stick_button: bool = false (label = "Stick", read_only = true);
-                left_capture: bool = false (label = "Capture", read_only = true);
+                left_dpad_down: bool = false (
+                    label = "Down",
+                    description = "True while the Down directional button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_dpad_up: bool = false (
+                    label = "Up",
+                    description = "True while the Up directional button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_dpad_right: bool = false (
+                    label = "Right",
+                    description = "True while the Right directional button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_dpad_left: bool = false (
+                    label = "Left",
+                    description = "True while the Left directional button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_sl: bool = false (
+                    label = "SL",
+                    description = "True while the SL button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_sr: bool = false (
+                    label = "SR",
+                    description = "True while the SR button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_l: bool = false (
+                    label = "L",
+                    description = "True while the L button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_zl: bool = false (
+                    label = "ZL",
+                    description = "True while the ZL button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_minus: bool = false (
+                    label = "Minus",
+                    description = "True while the Minus button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_stick_button: bool = false (
+                    label = "Stick",
+                    description = "True while the Stick button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
+                left_capture: bool = false (
+                    label = "Capture",
+                    description = "True while the Capture button on the left Joy-Con is pressed.",
+                    read_only = true
+                );
             }
             folder(left_motion, label = "Motion", collapsed = true) {
                 left_orientation: Vec2 = (0.0, 0.0) [(-90.0, -180.0)..(90.0, 180.0)] (
@@ -140,17 +184,61 @@ const JOYCON_MODULE_COMMAND_TYPES: &[&str] = &[JOYCON_VIBRATE_COMMAND_NODE_TYPE,
                 read_only = true
             );
             folder(right_buttons, label = "Buttons", collapsed = true) {
-                right_y: bool = false (label = "Y", read_only = true);
-                right_x: bool = false (label = "X", read_only = true);
-                right_b: bool = false (label = "B", read_only = true);
-                right_a: bool = false (label = "A", read_only = true);
-                right_sr: bool = false (label = "SR", read_only = true);
-                right_sl: bool = false (label = "SL", read_only = true);
-                right_r: bool = false (label = "R", read_only = true);
-                right_zr: bool = false (label = "ZR", read_only = true);
-                right_plus: bool = false (label = "Plus", read_only = true);
-                right_stick_button: bool = false (label = "Stick", read_only = true);
-                right_home: bool = false (label = "Home", read_only = true);
+                right_y: bool = false (
+                    label = "Y",
+                    description = "True while the Y button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_x: bool = false (
+                    label = "X",
+                    description = "True while the X button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_b: bool = false (
+                    label = "B",
+                    description = "True while the B button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_a: bool = false (
+                    label = "A",
+                    description = "True while the A button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_sr: bool = false (
+                    label = "SR",
+                    description = "True while the SR button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_sl: bool = false (
+                    label = "SL",
+                    description = "True while the SL button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_r: bool = false (
+                    label = "R",
+                    description = "True while the R button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_zr: bool = false (
+                    label = "ZR",
+                    description = "True while the ZR button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_plus: bool = false (
+                    label = "Plus",
+                    description = "True while the Plus button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_stick_button: bool = false (
+                    label = "Stick",
+                    description = "True while the Stick button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
+                right_home: bool = false (
+                    label = "Home",
+                    description = "True while the Home button on the right Joy-Con is pressed.",
+                    read_only = true
+                );
             }
             folder(right_motion, label = "Motion", collapsed = true) {
                 right_orientation: Vec2 = (0.0, 0.0) [(-90.0, -180.0)..(90.0, 180.0)] (

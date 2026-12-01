@@ -208,6 +208,7 @@ fn channel_gain_parameter(uuid: NodeUuid, name: &str, decl_id: &str, value: f64)
     data.meta.uuid = uuid;
     data.meta.decl_id = DeclId(decl_id.to_owned());
     data.meta.short_name = name.to_owned();
+    data.meta.set_declared_description("sound_card_channel::gain", "Gain applied to this audio channel, in decibels.");
     data.meta.user_permissions = NodeUserPermissions::none();
     data.meta.can_be_disabled = false;
     parameter
@@ -221,6 +222,7 @@ fn channel_level_parameter(uuid: NodeUuid, name: &str, decl_id: &str, value: f64
     data.meta.uuid = uuid;
     data.meta.decl_id = DeclId(decl_id.to_owned());
     data.meta.short_name = decl_id.to_owned();
+    data.meta.set_declared_description("sound_card_channel::level", "RMS signal level on this channel, from 0 to 1.");
     data.meta.user_permissions = NodeUserPermissions::none();
     data.meta.can_be_disabled = false;
     parameter

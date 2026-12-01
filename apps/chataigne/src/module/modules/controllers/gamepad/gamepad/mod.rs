@@ -186,25 +186,101 @@ const GAMEPAD_MODULE_COMMAND_TYPES: &[&str] = &[];
             );
         }
         folder(buttons, label = "Buttons") {
-            south: bool = false (label = "South", read_only = true);
-            east: bool = false (label = "East", read_only = true);
-            north: bool = false (label = "North", read_only = true);
-            west: bool = false (label = "West", read_only = true);
-            c: bool = false (label = "C", read_only = true);
-            z: bool = false (label = "Z", read_only = true);
-            left_trigger: bool = false (label = "Left Trigger", read_only = true);
-            left_trigger_2: bool = false (label = "Left Trigger 2", read_only = true);
-            right_trigger: bool = false (label = "Right Trigger", read_only = true);
-            right_trigger_2: bool = false (label = "Right Trigger 2", read_only = true);
-            select: bool = false (label = "Select", read_only = true);
-            start: bool = false (label = "Start", read_only = true);
-            mode: bool = false (label = "Mode", read_only = true);
-            left_thumb: bool = false (label = "Left Thumb", read_only = true);
-            right_thumb: bool = false (label = "Right Thumb", read_only = true);
-            dpad_up: bool = false (label = "D-Pad Up", read_only = true);
-            dpad_down: bool = false (label = "D-Pad Down", read_only = true);
-            dpad_left: bool = false (label = "D-Pad Left", read_only = true);
-            dpad_right: bool = false (label = "D-Pad Right", read_only = true);
+            south: bool = false (
+                label = "South",
+                description = "True while the bottom face button is pressed.",
+                read_only = true
+            );
+            east: bool = false (
+                label = "East",
+                description = "True while the right face button is pressed.",
+                read_only = true
+            );
+            north: bool = false (
+                label = "North",
+                description = "True while the top face button is pressed.",
+                read_only = true
+            );
+            west: bool = false (
+                label = "West",
+                description = "True while the left face button is pressed.",
+                read_only = true
+            );
+            c: bool = false (
+                label = "C",
+                description = "True while the C button is pressed.",
+                read_only = true
+            );
+            z: bool = false (
+                label = "Z",
+                description = "True while the Z button is pressed.",
+                read_only = true
+            );
+            left_trigger: bool = false (
+                label = "Left Trigger",
+                description = "True while the left shoulder button is pressed.",
+                read_only = true
+            );
+            left_trigger_2: bool = false (
+                label = "Left Trigger 2",
+                description = "True while the digital left trigger is pressed.",
+                read_only = true
+            );
+            right_trigger: bool = false (
+                label = "Right Trigger",
+                description = "True while the right shoulder button is pressed.",
+                read_only = true
+            );
+            right_trigger_2: bool = false (
+                label = "Right Trigger 2",
+                description = "True while the digital right trigger is pressed.",
+                read_only = true
+            );
+            select: bool = false (
+                label = "Select",
+                description = "True while the Select button is pressed.",
+                read_only = true
+            );
+            start: bool = false (
+                label = "Start",
+                description = "True while the Start button is pressed.",
+                read_only = true
+            );
+            mode: bool = false (
+                label = "Mode",
+                description = "True while the Mode button is pressed.",
+                read_only = true
+            );
+            left_thumb: bool = false (
+                label = "Left Thumb",
+                description = "True while the left stick button is pressed.",
+                read_only = true
+            );
+            right_thumb: bool = false (
+                label = "Right Thumb",
+                description = "True while the right stick button is pressed.",
+                read_only = true
+            );
+            dpad_up: bool = false (
+                label = "D-Pad Up",
+                description = "True while the D-Pad Up button is pressed.",
+                read_only = true
+            );
+            dpad_down: bool = false (
+                label = "D-Pad Down",
+                description = "True while the D-Pad Down button is pressed.",
+                read_only = true
+            );
+            dpad_left: bool = false (
+                label = "D-Pad Left",
+                description = "True while the D-Pad Left button is pressed.",
+                read_only = true
+            );
+            dpad_right: bool = false (
+                label = "D-Pad Right",
+                description = "True while the D-Pad Right button is pressed.",
+                read_only = true
+            );
         }
         [base_children];
     }

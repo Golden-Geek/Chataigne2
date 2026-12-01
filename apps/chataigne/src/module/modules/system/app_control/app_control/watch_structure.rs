@@ -56,51 +56,61 @@ pub(super) fn watched_app_values_tree(label: &str) -> NodeTree {
     tree.push_child(NodeTree::new(create_read_only_param(
         "Target Path",
         "target_path",
+        "Executable path configured for this watched application.",
         ParamValue::Str(String::new()),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Name",
         "name",
+        "Name of the watched application.",
         ParamValue::Str(String::new()),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Exists",
         "exists",
+        "Whether the configured executable exists on disk.",
         ParamValue::Bool(false),
     )));
     tree.push_child(NodeTree::new(create_read_only_time_param(
         "App Uptime",
         "uptime_seconds",
+        "Time the watched application has been running, in seconds.",
         0.0,
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Process Count",
         "process_count",
+        "Number of running processes that match this watched application.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Main PID",
         "main_pid",
+        "Process ID of the primary matching process. Zero means no matching process is running.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Window Opened",
         "window_opened",
+        "Whether a matching process has an open top-level window.",
         ParamValue::Bool(false),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Window Count",
         "window_count",
+        "Number of open top-level windows owned by matching processes.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "CPU Usage",
         "cpu_ratio",
+        "CPU usage of the matching processes as a fraction of total host CPU capacity.",
         ParamValue::Float(0.0),
     )));
     tree.push_child(NodeTree::new(create_read_only_float_param(
         "Memory MB",
         "memory_mb",
+        "Resident memory used by the matching processes, in megabytes.",
         0.0,
         Some(0.0),
         None,
@@ -108,6 +118,7 @@ pub(super) fn watched_app_values_tree(label: &str) -> NodeTree {
     tree.push_child(NodeTree::new(create_read_only_float_param(
         "Virtual Memory MB",
         "virtual_memory_mb",
+        "Virtual memory used by the matching processes, in megabytes.",
         0.0,
         Some(0.0),
         None,
@@ -120,46 +131,55 @@ pub(super) fn watched_folder_values_tree(label: &str) -> NodeTree {
     tree.push_child(NodeTree::new(create_read_only_param(
         "Path",
         "path",
+        "Path of the watched folder.",
         ParamValue::Str(String::new()),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Exists",
         "exists",
+        "Whether the configured folder exists on disk.",
         ParamValue::Bool(false),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Entry Count",
         "entry_count",
+        "Number of entries in the watched folder.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Last Event Kind",
         "last_event_kind",
+        "Kind of the most recently reported change in the watched folder.",
         ParamValue::Str(String::new()),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Last Event Path",
         "last_event_path",
+        "Path of the entry affected by the most recently reported change.",
         ParamValue::Str(String::new()),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Created Count",
         "created_count",
+        "Number of entries created in the latest reported set of changes.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Modified Count",
         "modified_count",
+        "Number of entries modified in the latest reported set of changes.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_param(
         "Removed Count",
         "removed_count",
+        "Number of entries removed in the latest reported set of changes.",
         ParamValue::Int(0),
     )));
     tree.push_child(NodeTree::new(create_read_only_time_param(
         "Last Changed Ago",
         "last_changed_ago_seconds",
+        "Seconds since the watched folder last reported a change.",
         0.0,
     )));
     tree
@@ -194,30 +214,32 @@ pub(super) fn create_running_control_param() -> Parameter {
     parameter
 }
 
-pub(super) fn create_read_only_param(label: &str, decl_id: &str, value: ParamValue) -> Parameter {
+fn create_read_only_param(label: &str, decl_id: &str, description: &str, value: ParamValue) -> Parameter {
     let mut parameter = Parameter::new(label, value, ParameterChangeCheck::ValueChange);
     parameter.read_only = true;
     crate::app::module::enable_module_authoring(parameter.node_data_mut());
     let meta = &mut parameter.node_data_mut().meta;
     meta.decl_id = DeclId(decl_id.to_string());
     meta.short_name = decl_id.to_string();
+    meta.description = Some(description.into());
     parameter
 }
 
-pub(super) fn create_read_only_float_param(
+fn create_read_only_float_param(
     label: &str,
     decl_id: &str,
+    description: &str,
     value: f64,
     min: Option<f64>,
     max: Option<f64>,
 ) -> Parameter {
-    let mut parameter = create_read_only_param(label, decl_id, ParamValue::Float(value));
+    let mut parameter = create_read_only_param(label, decl_id, description, ParamValue::Float(value));
     parameter.constraints = system_metrics::float_constraints(min, max);
     parameter
 }
 
-pub(super) fn create_read_only_time_param(label: &str, decl_id: &str, value: f64) -> Parameter {
-    let mut parameter = create_read_only_float_param(label, decl_id, value, Some(0.0), None);
+fn create_read_only_time_param(label: &str, decl_id: &str, description: &str, value: f64) -> Parameter {
+    let mut parameter = create_read_only_float_param(label, decl_id, description, value, Some(0.0), None);
     parameter.ui_hints.widget = Some("time".to_string());
     parameter
 }

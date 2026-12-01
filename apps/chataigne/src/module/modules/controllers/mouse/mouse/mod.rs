@@ -107,9 +107,21 @@ const MOUSE_SCRIPT_METHODS: &[&str] = &["moveMouse", "click", "pressButton", "re
             );
         }
         folder(buttons, label = "Buttons") {
-            left: bool = false (label = "Left", read_only = true);
-            middle: bool = false (label = "Middle", read_only = true);
-            right: bool = false (label = "Right", read_only = true);
+            left: bool = false (
+                label = "Left",
+                description = "True while the left mouse button is held.",
+                read_only = true
+            );
+            middle: bool = false (
+                label = "Middle",
+                description = "True while the middle mouse button is held.",
+                read_only = true
+            );
+            right: bool = false (
+                label = "Right",
+                description = "True while the right mouse button is held.",
+                read_only = true
+            );
         }
         [base_children];
     }

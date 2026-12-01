@@ -767,6 +767,7 @@ fn read_only_param(label: &str, decl_id: &str, uuid: NodeUuid, value: ParamValue
     meta.uuid = uuid;
     meta.decl_id = DeclId(decl_id.to_string());
     meta.short_name = decl_id.to_string();
+    meta.set_declared_description("metronomes::output", "Fires on each beat of this metronome.");
     parameter
 }
 

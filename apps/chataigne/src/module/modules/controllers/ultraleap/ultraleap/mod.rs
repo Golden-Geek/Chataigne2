@@ -66,36 +66,148 @@ const ULTRALEAP_MODULE_COMMAND_TYPES: &[&str] = &[];
             );
         }
         folder(left_hand, label = "Left Hand", collapsed = true) {
-            left_active: bool = false (label = "Active", read_only = true);
-            left_grab_strength: f64 = 0.0 [0.0..1.0] (label = "Grab Strength", read_only = true);
-            left_pinch_strength: f64 = 0.0 [0.0..1.0] (label = "Pinch Strength", read_only = true);
-            left_pinch_distance: f64 = 0.0 [0.0..0.2] (label = "Pinch Distance", read_only = true);
-            left_thumb_extended: bool = false (label = "Thumb Extended", read_only = true);
-            left_index_extended: bool = false (label = "Index Extended", read_only = true);
-            left_middle_extended: bool = false (label = "Middle Extended", read_only = true);
-            left_ring_extended: bool = false (label = "Ring Extended", read_only = true);
-            left_pinky_extended: bool = false (label = "Pinky Extended", read_only = true);
-            left_palm_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Position", read_only = true);
-            left_palm_stabilized_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Stabilized Position", read_only = true);
-            left_palm_velocity: Vec3 = (0.0, 0.0, 0.0) [(-3.0,-3.0,-3.0)..(3.0,3.0,3.0)] (label = "Palm Velocity", read_only = true);
-            left_palm_direction: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Direction", read_only = true);
-            left_palm_normal: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Normal", read_only = true);
+            left_active: bool = false (
+                label = "Active",
+                description = "True while the left hand is tracked.",
+                read_only = true
+            );
+            left_grab_strength: f64 = 0.0 [0.0..1.0] (
+                label = "Grab Strength",
+                description = "How tightly the left hand is closed, from 0 (open) to 1 (closed).",
+                read_only = true
+            );
+            left_pinch_strength: f64 = 0.0 [0.0..1.0] (
+                label = "Pinch Strength",
+                description = "How strongly the left thumb and index finger are pinching, from 0 to 1.",
+                read_only = true
+            );
+            left_pinch_distance: f64 = 0.0 [0.0..0.2] (
+                label = "Pinch Distance",
+                description = "Distance between the left thumb and index finger in meters.",
+                read_only = true
+            );
+            left_thumb_extended: bool = false (
+                label = "Thumb Extended",
+                description = "True while the thumb of the left hand is extended.",
+                read_only = true
+            );
+            left_index_extended: bool = false (
+                label = "Index Extended",
+                description = "True while the index finger of the left hand is extended.",
+                read_only = true
+            );
+            left_middle_extended: bool = false (
+                label = "Middle Extended",
+                description = "True while the middle finger of the left hand is extended.",
+                read_only = true
+            );
+            left_ring_extended: bool = false (
+                label = "Ring Extended",
+                description = "True while the ring finger of the left hand is extended.",
+                read_only = true
+            );
+            left_pinky_extended: bool = false (
+                label = "Pinky Extended",
+                description = "True while the pinky finger of the left hand is extended.",
+                read_only = true
+            );
+            left_palm_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Position",
+                description = "Position of the left palm in meters relative to the tracking camera.",
+                read_only = true
+            );
+            left_palm_stabilized_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Stabilized Position",
+                description = "Smoothed position of the left palm in meters.",
+                read_only = true
+            );
+            left_palm_velocity: Vec3 = (0.0, 0.0, 0.0) [(-3.0,-3.0,-3.0)..(3.0,3.0,3.0)] (
+                label = "Palm Velocity",
+                description = "Velocity of the left palm in meters per second.",
+                read_only = true
+            );
+            left_palm_direction: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Direction",
+                description = "Unit vector pointing from the left palm toward the fingers.",
+                read_only = true
+            );
+            left_palm_normal: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Normal",
+                description = "Unit vector perpendicular to the left palm, pointing out from the palm surface.",
+                read_only = true
+            );
         }
         folder(right_hand, label = "Right Hand", collapsed = true) {
-            right_active: bool = false (label = "Active", read_only = true);
-            right_grab_strength: f64 = 0.0 [0.0..1.0] (label = "Grab Strength", read_only = true);
-            right_pinch_strength: f64 = 0.0 [0.0..1.0] (label = "Pinch Strength", read_only = true);
-            right_pinch_distance: f64 = 0.0 [0.0..0.2] (label = "Pinch Distance", read_only = true);
-            right_thumb_extended: bool = false (label = "Thumb Extended", read_only = true);
-            right_index_extended: bool = false (label = "Index Extended", read_only = true);
-            right_middle_extended: bool = false (label = "Middle Extended", read_only = true);
-            right_ring_extended: bool = false (label = "Ring Extended", read_only = true);
-            right_pinky_extended: bool = false (label = "Pinky Extended", read_only = true);
-            right_palm_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Position", read_only = true);
-            right_palm_stabilized_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Stabilized Position", read_only = true);
-            right_palm_velocity: Vec3 = (0.0, 0.0, 0.0) [(-3.0,-3.0,-3.0)..(3.0,3.0,3.0)] (label = "Palm Velocity", read_only = true);
-            right_palm_direction: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Direction", read_only = true);
-            right_palm_normal: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (label = "Palm Normal", read_only = true);
+            right_active: bool = false (
+                label = "Active",
+                description = "True while the right hand is tracked.",
+                read_only = true
+            );
+            right_grab_strength: f64 = 0.0 [0.0..1.0] (
+                label = "Grab Strength",
+                description = "How tightly the right hand is closed, from 0 (open) to 1 (closed).",
+                read_only = true
+            );
+            right_pinch_strength: f64 = 0.0 [0.0..1.0] (
+                label = "Pinch Strength",
+                description = "How strongly the right thumb and index finger are pinching, from 0 to 1.",
+                read_only = true
+            );
+            right_pinch_distance: f64 = 0.0 [0.0..0.2] (
+                label = "Pinch Distance",
+                description = "Distance between the right thumb and index finger in meters.",
+                read_only = true
+            );
+            right_thumb_extended: bool = false (
+                label = "Thumb Extended",
+                description = "True while the thumb of the right hand is extended.",
+                read_only = true
+            );
+            right_index_extended: bool = false (
+                label = "Index Extended",
+                description = "True while the index finger of the right hand is extended.",
+                read_only = true
+            );
+            right_middle_extended: bool = false (
+                label = "Middle Extended",
+                description = "True while the middle finger of the right hand is extended.",
+                read_only = true
+            );
+            right_ring_extended: bool = false (
+                label = "Ring Extended",
+                description = "True while the ring finger of the right hand is extended.",
+                read_only = true
+            );
+            right_pinky_extended: bool = false (
+                label = "Pinky Extended",
+                description = "True while the pinky finger of the right hand is extended.",
+                read_only = true
+            );
+            right_palm_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Position",
+                description = "Position of the right palm in meters relative to the tracking camera.",
+                read_only = true
+            );
+            right_palm_stabilized_position: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Stabilized Position",
+                description = "Smoothed position of the right palm in meters.",
+                read_only = true
+            );
+            right_palm_velocity: Vec3 = (0.0, 0.0, 0.0) [(-3.0,-3.0,-3.0)..(3.0,3.0,3.0)] (
+                label = "Palm Velocity",
+                description = "Velocity of the right palm in meters per second.",
+                read_only = true
+            );
+            right_palm_direction: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Direction",
+                description = "Unit vector pointing from the right palm toward the fingers.",
+                read_only = true
+            );
+            right_palm_normal: Vec3 = (0.0, 0.0, 0.0) [(-1.0,-1.0,-1.0)..(1.0,1.0,1.0)] (
+                label = "Palm Normal",
+                description = "Unit vector perpendicular to the right palm, pointing out from the palm surface.",
+                read_only = true
+            );
         }
         [base_children];
     }
