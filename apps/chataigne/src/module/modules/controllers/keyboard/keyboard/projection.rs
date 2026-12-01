@@ -15,6 +15,10 @@ impl KeyboardModule {
                 .node(self.receive_enabled.id())
                 .and_then(|node| node.param_value.as_ref())
                 != Some(&ParamValue::Bool(true))
+            || snapshot
+                .node(self.capture_keyboard.id())
+                .and_then(|node| node.param_value.as_ref())
+                != Some(&ParamValue::Bool(publication.capture_requested))
         {
             return false;
         }
@@ -35,13 +39,14 @@ impl KeyboardModule {
                 $(if !collect($path, self.$field.is_bound().then(|| self.$field.id()), stringify!($field)) { return false; })+
             };
         }
-        group!("connection", device, receive_enabled, send_enabled);
+        group!("connection", device, receive_enabled, send_enabled, capture_keyboard);
         if !collect("connection", self.base.connection_status_parameter(), "connected") {
             return false;
         }
         group!(
             "values/info",
             input_active,
+            capture_active,
             output_active,
             connected_devices,
             device_id,
@@ -77,7 +82,12 @@ impl KeyboardModule {
             };
             reads.push(guard);
         }
-        for id in [self.device.id(), self.receive_enabled.id(), self.send_enabled.id()] {
+        for id in [
+            self.device.id(),
+            self.receive_enabled.id(),
+            self.send_enabled.id(),
+            self.capture_keyboard.id(),
+        ] {
             let Some(guard) = NodeReadGuard::capture(&snapshot, id) else {
                 return false;
             };
@@ -188,8 +198,9 @@ impl KeyboardModule {
             self.device.is_bound().then(|| self.device.id()),
             self.receive_enabled.is_bound().then(|| self.receive_enabled.id()),
             self.send_enabled.is_bound().then(|| self.send_enabled.id()),
+            self.capture_keyboard.is_bound().then(|| self.capture_keyboard.id()),
         ];
-        let mut reads = Vec::with_capacity(3);
+        let mut reads = Vec::with_capacity(ids.len());
         for id in ids {
             let Some(guard) = id.and_then(|id| NodeReadGuard::capture(&snapshot, id)) else {
                 return false;

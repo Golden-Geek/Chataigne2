@@ -32,6 +32,7 @@ impl Frame {
 }
 pub(in super::super) enum Row {
     Catalog { reset: bool },
+    Capture { status: CaptureStatus, reset: bool },
     Input(Frame),
 }
 pub(in super::super) struct Prepared {
@@ -41,6 +42,11 @@ pub(in super::super) struct Prepared {
 pub(super) enum Draft {
     Catalog {
         catalog: Arc<Catalog>,
+        reset: bool,
+    },
+    Capture {
+        catalog: Arc<Catalog>,
+        status: CaptureStatus,
         reset: bool,
     },
     Input {
@@ -88,18 +94,27 @@ impl Draft {
                     }),
                 })
             }
+            Self::Capture { catalog, status, reset } => Some(Prepared {
+                catalog: catalog.clone(),
+                row: Row::Capture {
+                    status: status.clone(),
+                    reset: *reset,
+                },
+            }),
         }
     }
 }
 pub(super) struct Preparer {
     catalog: Option<Arc<Catalog>>,
     pressed: BTreeSet<KeyboardKey>,
+    capture_active: bool,
 }
 impl Preparer {
     pub(super) fn new() -> Self {
         Self {
             catalog: None,
             pressed: BTreeSet::new(),
+            capture_active: false,
         }
     }
     pub(super) fn configure(&mut self, selection: &str) -> Result<Option<Draft>, String> {
@@ -112,6 +127,18 @@ impl Preparer {
     pub(super) fn event(&mut self, event: KeyboardRuntimeEvent, selection: &str) -> Result<Option<Draft>, String> {
         match event {
             KeyboardRuntimeEvent::DevicesChanged(devices) => self.catalog(devices, selection, false).map(Some),
+            KeyboardRuntimeEvent::CaptureChanged(status) => {
+                let Some(catalog) = self.catalog.clone() else {
+                    return Ok(None);
+                };
+                let active = status == CaptureStatus::Active;
+                let reset = self.capture_active != active;
+                self.capture_active = active;
+                if reset {
+                    self.pressed.clear();
+                }
+                Ok(Some(Draft::Capture { catalog, status, reset }))
+            }
             KeyboardRuntimeEvent::Input { device, event } => self.input(&device, event),
         }
     }

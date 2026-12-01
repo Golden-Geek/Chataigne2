@@ -94,6 +94,30 @@ Blocked cleanup retains native and per-module lifetime slots; admission refusal 
 than growing native threads. Healthy idle input produces no actor updates, snapshots or wakes.
 The remaining 8 ms native-owner poll and 10 ms pressure wait run on IO workers.
 
+## Exclusive keyboard input
+
+Select a physical **Input Device** and enable **Capture Keyboard** under **Connection**.
+**Capture Active** reports when the operating system has granted exclusive access.
+Turning off capture, disabling receive or the module, or removing the module releases the
+keyboard. A disconnected device can be reacquired when the same selection returns.
+Auto and the aggregate System Keyboard mode only observe input.
+
+- **Linux** uses an evdev grab on the selected keyboard endpoint. The app needs read access to
+  the device's `/dev/input/event*` node. The catalog falls back to aggregate input when physical
+  devices are inaccessible.
+- **macOS** opens the selected HID device with IOKit exclusive access. Allow Input Monitoring for
+  Chataigne if prompted. Devices that combine keyboard and mouse input cannot be captured.
+- **Windows** uses the same USB/IP mechanism as Chataigne 1.10.6b2. Install
+  [usbipd-win](https://github.com/dorssel/usbipd-win) and restrict its inbound firewall rule to
+  the local machine. When the selected USB boot keyboard needs sharing, Chataigne requests Windows
+  administrator approval and manages the temporary share. It attaches on loopback and closes the
+  socket before releasing its share. Existing shares can be used without elevation and stay
+  registered. Bluetooth, built-in non-USB and composite keyboards remain available for ordinary input.
+
+Capture is owned by the native input worker. Input values and callbacks use the same path for
+ordinary and exclusive events, and the worker fences queued publications when capture settings
+change. Failed capture attempts surface a warning and ordinary input can continue.
+
 ## Output capture and service
 
 Output has a separate app-owned worker. Four global lifetimes and one per-module lease include

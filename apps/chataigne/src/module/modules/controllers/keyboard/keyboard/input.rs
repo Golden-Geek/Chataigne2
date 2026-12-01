@@ -2,7 +2,10 @@ use super::*;
 use crate::app::module::common::worker_wake::ModuleWake;
 use golden_core::edit::Edit;
 use golden_io::ReconnectBackoff;
-use keyboard_runtime::preparation::{Catalog, Row};
+use keyboard_runtime::{
+    preparation::{Catalog, Row},
+    CaptureStatus,
+};
 use std::time::{Duration, Instant};
 
 pub(super) struct Service {
@@ -81,6 +84,7 @@ impl KeyboardModule {
             if self.input.runtime.is_some() || self.input.catalog.is_some() {
                 self.stop_input_backend();
                 self.clear_input_values(ctx);
+                self.clear_capture_state(ctx);
                 self.sync_device_options(ctx);
                 self.refresh_input_state(ctx);
             }
@@ -89,6 +93,7 @@ impl KeyboardModule {
         if self.device.get_ref().as_str().len() > keyboard_runtime::MAX_DEVICE_TEXT {
             self.stop_input_backend();
             self.clear_input_values(ctx);
+            self.clear_capture_state(ctx);
             self.refresh_input_state(ctx);
             self.set_backend_warning(ctx, KEYBOARD_INPUT_WARNING_ID, "Keyboard selection exceeds 1024 bytes");
             return;
@@ -114,9 +119,10 @@ impl KeyboardModule {
             }
         }
         if let Some(runtime) = self.input.runtime.as_mut() {
-            if let Err(error) = runtime.configure(self.device.get_ref().as_str()) {
+            if let Err(error) = runtime.configure_capture(self.device.get_ref().as_str(), self.capture_keyboard.get()) {
                 self.stop_input_backend();
                 self.clear_input_values(ctx);
+                self.clear_capture_state(ctx);
                 self.sync_device_options(ctx);
                 self.set_backend_warning(ctx, KEYBOARD_INPUT_WARNING_ID, &error);
                 self.refresh_input_state(ctx);
@@ -182,6 +188,17 @@ impl KeyboardModule {
                                     golden_core::log!(origin=self.id(); frame.log.clone());
                                 }
                             }
+                            Row::Capture { status, reset } => {
+                                if *reset {
+                                    self.clear_input_values(ctx);
+                                }
+                                self.capture_active.set(ctx, *status == CaptureStatus::Active);
+                                if let CaptureStatus::Unavailable(error) = status {
+                                    self.set_backend_warning(ctx, KEYBOARD_CAPTURE_WARNING_ID, error);
+                                } else {
+                                    self.clear_backend_warning(ctx, KEYBOARD_CAPTURE_WARNING_ID);
+                                }
+                            }
                         }
                         ctx.edits.retain_payload(publication);
                     }
@@ -214,6 +231,7 @@ impl KeyboardModule {
         self.set_backend_warning(ctx, KEYBOARD_INPUT_WARNING_ID, &error);
         self.clear_backend_warning(ctx, "keyboard_input_pressure");
         self.clear_input_values(ctx);
+        self.clear_capture_state(ctx);
         self.sync_device_options(ctx);
         self.refresh_input_state(ctx);
         self.input.retry_at = Some(self.input.backoff.schedule(Instant::now()));
@@ -228,7 +246,13 @@ impl KeyboardModule {
         if let Some(factory) = &self.input.factory {
             return factory(owner, notifier, selection);
         }
-        KeyboardInputRuntime::create(owner, notifier, selection)
+        KeyboardInputRuntime::create(owner, notifier, selection, self.capture_keyboard.get())
+    }
+    pub(super) fn clear_capture_state(&mut self, ctx: &mut ProcessCtx) {
+        if self.capture_active.is_bound() {
+            self.capture_active.set(ctx, false);
+        }
+        self.clear_backend_warning(ctx, KEYBOARD_CAPTURE_WARNING_ID);
     }
     fn project_input_catalog(&mut self, ctx: &mut ProcessCtx, catalog: &Catalog) {
         let Some(snapshot) = ctx.tree_snapshot_arc() else {

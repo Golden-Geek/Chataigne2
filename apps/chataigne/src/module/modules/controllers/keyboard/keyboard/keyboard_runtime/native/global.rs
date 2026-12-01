@@ -5,7 +5,7 @@ use std::{
     sync::mpsc::{self, Receiver, SyncSender},
     thread::{self, JoinHandle},
 };
-const GLOBAL_KEYBOARD_VARIANT: &str = "system|System Keyboard";
+pub(super) const GLOBAL_KEYBOARD_VARIANT: &str = "system|System Keyboard";
 #[derive(Clone, Debug, Default, PartialEq)]
 struct KeyboardObservedState {
     pressed_keys: BTreeSet<KeyboardKey>,
@@ -183,7 +183,7 @@ fn global_worker_main(
     Ok(())
 }
 
-fn global_keyboard_device() -> DiscoveredKeyboardDevice {
+pub(super) fn global_keyboard_device() -> DiscoveredKeyboardDevice {
     DiscoveredKeyboardDevice {
         index: 0,
         variant_id: GLOBAL_KEYBOARD_VARIANT.to_string(),

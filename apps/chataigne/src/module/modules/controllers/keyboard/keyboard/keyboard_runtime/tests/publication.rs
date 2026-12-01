@@ -18,7 +18,7 @@ fn spawn_with(control: Arc<Control>, resources: Resources) -> (KeyboardInputRunt
         &native,
         large_pool("keyboard-resource-source", 16),
         WorkerNotifier::new(|| {}),
-        "auto",
+        ("auto", false),
         Some(resources),
         move || Ok(Fake { control, cleanup: None }),
     )

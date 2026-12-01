@@ -37,11 +37,20 @@ pub(crate) enum KeyboardInputEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum KeyboardRuntimeEvent {
     DevicesChanged(Vec<DiscoveredKeyboardDevice>),
+    CaptureChanged(CaptureStatus),
     Input { device: String, event: KeyboardInputEvent },
+}
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CaptureStatus {
+    #[default]
+    Off,
+    Active,
+    Unavailable(String),
 }
 pub(super) struct Publication {
     pub(super) prepared: Prepared,
     pub(super) guards: [RevisionGuard; 3],
+    pub(super) capture_requested: bool,
 }
 impl Publication {
     pub(super) fn current(&self) -> bool {
@@ -50,9 +59,21 @@ impl Publication {
 }
 pub(super) trait Provider: 'static {
     fn poll(&mut self) -> Result<Vec<KeyboardRuntimeEvent>, String>;
+
+    fn release_before_reconfigure(&mut self, _selection: &str, _capture: bool) {}
+
+    fn poll_configured(
+        &mut self,
+        _selection: &str,
+        _capture: bool,
+        _cancelled: &dyn Fn() -> bool,
+    ) -> Result<Vec<KeyboardRuntimeEvent>, String> {
+        self.poll()
+    }
 }
 struct Settings {
     selection: Arc<str>,
+    capture: bool,
     guard: RevisionGuard,
 }
 struct Shared {
@@ -106,9 +127,23 @@ fn publications() -> Result<PayloadPool, String> {
     Ok(pool.as_ref().unwrap().clone())
 }
 impl KeyboardInputRuntime {
-    pub(crate) fn create(owner: &RetirementPool, notifier: WorkerNotifier, selection: &str) -> Result<Self, String> {
-        Self::spawn_using(owner, lifetimes(), publications()?, notifier, selection, native::create)
+    pub(crate) fn create(
+        owner: &RetirementPool,
+        notifier: WorkerNotifier,
+        selection: &str,
+        capture: bool,
+    ) -> Result<Self, String> {
+        Self::spawn_prepared_using(
+            owner,
+            lifetimes(),
+            publications()?,
+            notifier,
+            (selection, capture),
+            None,
+            native::create,
+        )
     }
+    #[cfg(test)]
     pub(super) fn spawn_using<P: Provider>(
         owner: &RetirementPool,
         slots: &RetirementPool,
@@ -117,14 +152,14 @@ impl KeyboardInputRuntime {
         selection: &str,
         open: impl FnOnce() -> Result<P, String> + Send + 'static,
     ) -> Result<Self, String> {
-        Self::spawn_prepared_using(owner, slots, pool, notifier, selection, None, open)
+        Self::spawn_prepared_using(owner, slots, pool, notifier, (selection, false), None, open)
     }
     pub(super) fn spawn_prepared_using<P: Provider>(
         owner: &RetirementPool,
         slots: &RetirementPool,
         pool: PayloadPool,
         notifier: WorkerNotifier,
-        selection: &str,
+        (selection, capture): (&str, bool),
         resources: Option<Resources>,
         open: impl FnOnce() -> Result<P, String> + Send + 'static,
     ) -> Result<Self, String> {
@@ -134,6 +169,7 @@ impl KeyboardInputRuntime {
         let configuration = RevisionSource::default();
         let settings = Arc::new(Settings {
             selection: selection.into(),
+            capture,
             guard: configuration.reader().guard_at(0),
         });
         let permit = owner.try_reserve().map_err(|error| error.to_string())?;
@@ -198,15 +234,21 @@ impl KeyboardInputRuntime {
             configuration,
         })
     }
+    #[cfg(test)]
     pub(super) fn configure(&mut self, selection: &str) -> Result<(), String> {
+        self.configure_capture(selection, false)
+    }
+
+    pub(super) fn configure_capture(&mut self, selection: &str, capture: bool) -> Result<(), String> {
         if selection.len() > MAX_DEVICE_TEXT {
             return Err("Keyboard selection exceeds 1024 bytes".into());
         }
         let mut desired = self.shared.desired.lock().unwrap_or_else(|error| error.into_inner());
-        if desired.selection.as_ref() != selection {
+        if desired.selection.as_ref() != selection || desired.capture != capture {
             let revision = self.configuration.advance();
             *desired = Arc::new(Settings {
                 selection: selection.into(),
+                capture,
                 guard: self.configuration.reader().guard_at(revision),
             });
         }
@@ -273,6 +315,10 @@ fn validate(event: &KeyboardRuntimeEvent) -> Result<usize, String> {
             Ok(CATALOG_WEIGHT)
         }
         KeyboardRuntimeEvent::Input { device, .. } if valid(device) => Ok(INPUT_WEIGHT),
+        KeyboardRuntimeEvent::CaptureChanged(CaptureStatus::Unavailable(error)) if !valid(error) => {
+            Err("keyboard capture warning exceeds 1024 bytes".into())
+        }
+        KeyboardRuntimeEvent::CaptureChanged(_) => Ok(INPUT_WEIGHT),
         _ => Err("keyboard input device id exceeds 1024 bytes".into()),
     }
 }
@@ -312,6 +358,10 @@ fn run<P: Provider>(mut owned: Owned<P>, pool: &PayloadPool, guards: &[RevisionG
             .clone();
         if !settings.as_ref().is_some_and(|current| Arc::ptr_eq(current, &desired)) {
             pressure(&owned, false);
+            // Return the previous keyboard before waiting for publication capacity.
+            owned
+                .provider
+                .release_before_reconfigure(&desired.selection, desired.capture);
             let draft = match preparer.configure(&desired.selection) {
                 Ok(draft) => draft,
                 Err(error) => {
@@ -326,7 +376,11 @@ fn run<P: Provider>(mut owned: Owned<P>, pool: &PayloadPool, guards: &[RevisionG
                 }
             }
         }
-        let events = match owned.provider.poll() {
+        let cancelled = || owned.ctx.cancellation().is_cancelled() || !desired.guard.is_current();
+        let events = match owned
+            .provider
+            .poll_configured(&desired.selection, desired.capture, &cancelled)
+        {
             Ok(events) if events.len() <= ACTOR_TURN => events,
             Ok(_) => {
                 failure(
@@ -403,6 +457,7 @@ fn publish<P>(
             Publication {
                 prepared,
                 guards: [guards[0].clone(), guards[1].clone(), settings.guard.clone()],
+                capture_requested: settings.capture,
             },
             weight,
         )

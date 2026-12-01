@@ -7,9 +7,19 @@ use std::sync::mpsc::TryRecvError;
 mod broker;
 #[cfg(not(windows))]
 mod global;
+#[cfg(any(windows, target_os = "macos", test))]
+mod hid_keys;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod physical;
 #[cfg(windows)]
 mod windows;
-#[cfg(not(windows))]
+#[cfg(windows)]
+mod windows_usb;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use global::GlobalKeyboardInputRuntime as NativeInput;
 
 pub(super) fn create() -> Result<impl Provider, String> {
@@ -17,9 +27,18 @@ pub(super) fn create() -> Result<impl Provider, String> {
         return Err("keyboard native input is disabled in test builds".into());
     }
     #[cfg(windows)]
-    return windows::create();
-    #[cfg(not(windows))]
+    return Ok(windows_usb::Input::new(windows::create()?));
+    #[cfg(target_os = "linux")]
+    return Ok(physical::Input::new(linux::Linux));
+    #[cfg(target_os = "macos")]
+    return Ok(physical::Input::new(macos::Mac));
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     NativeInput::create()
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+fn capture_requires_device() -> CaptureStatus {
+    CaptureStatus::Unavailable("Select a specific physical keyboard to capture it.".into())
 }
 
 type Failure = Arc<NativeState>;

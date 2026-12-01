@@ -103,7 +103,7 @@ fn create() -> (AppEngine, NodeId, Arc<Control>, RetirementPool) {
             &native,
             sources.clone(),
             notifier,
-            selection,
+            (selection, false),
             Some(keyboard_runtime::Resources {
                 domains: domains.clone(),
                 callbacks: NativeCallbackPreparer::using(callbacks.clone()),
@@ -138,6 +138,57 @@ fn quiet(engine: &mut AppEngine) {
 fn finish(engine: &mut AppEngine, id: NodeId, native: &RetirementPool) {
     module(engine, id).stop_input_backend();
     assert!(native.wait_for_idle(Duration::from_secs(2)));
+}
+
+#[test]
+fn capture_status_and_keys_follow_the_current_settings_revision() {
+    let (mut engine, id, control, native) = create();
+    let target = module(&mut engine, id);
+    let capture = target.capture_keyboard.id();
+    let device = target.device.id();
+    engine.edits.push(Edit::SetParam {
+        node: device,
+        value: ParamValue::Enum("fake:keyboard".into()),
+        behaviour: ParameterEventBehaviour::Coalesce,
+    });
+    engine.edits.push(Edit::SetParam {
+        node: capture,
+        value: ParamValue::Bool(true),
+        behaviour: ParameterEventBehaviour::Coalesce,
+    });
+    tick(&mut engine);
+    quiet(&mut engine);
+
+    control
+        .records
+        .lock()
+        .unwrap()
+        .extend([KeyboardRuntimeEvent::CaptureChanged(CaptureStatus::Active), event(true)]);
+    until(|| {
+        tick(&mut engine);
+        let target = module(&mut engine, id);
+        target.capture_active.get() && target.held_key_count.get() == 1
+    });
+
+    // Both queued publications describe the old capture session.
+    control
+        .records
+        .lock()
+        .unwrap()
+        .extend([KeyboardRuntimeEvent::CaptureChanged(CaptureStatus::Active), event(true)]);
+    until(|| module(&mut engine, id).input.runtime.as_ref().unwrap().queued() == 2);
+    engine.edits.push(Edit::SetParam {
+        node: capture,
+        value: ParamValue::Bool(false),
+        behaviour: ParameterEventBehaviour::Coalesce,
+    });
+    tick(&mut engine);
+    quiet(&mut engine);
+    let target = module(&mut engine, id);
+    assert!(!target.capture_active.get());
+    assert_eq!(target.held_key_count.get(), 0);
+    assert!(target.input_active.get());
+    finish(&mut engine, id, &native);
 }
 
 #[test]

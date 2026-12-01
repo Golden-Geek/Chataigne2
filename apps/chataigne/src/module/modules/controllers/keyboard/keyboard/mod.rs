@@ -25,6 +25,7 @@ use self::keyboard_runtime::{DiscoveredKeyboardDevice, KeyboardInputRuntime};
 const KEYBOARD_INPUT_WARNING_ID: &str = "keyboard_input_backend";
 const KEYBOARD_OUTPUT_WARNING_ID: &str = "keyboard_output_backend";
 const KEYBOARD_SELECTION_WARNING_ID: &str = "keyboard_selection";
+const KEYBOARD_CAPTURE_WARNING_ID: &str = "keyboard_capture";
 
 const AUTO_KEYBOARD_VARIANT: &str = "auto";
 const NO_KEYBOARD_VARIANT: &str = "none";
@@ -47,6 +48,10 @@ const KEYBOARD_SCRIPT_METHODS: &[&str] = &["tapKey", "pressKey", "releaseKey"];
             label = "Receive Input",
             description = "Receive key presses from the selected local keyboard device."
         );
+        capture_keyboard: bool = false (
+            label = "Capture Keyboard",
+            description = "Route the explicitly selected physical keyboard to Chataigne while receiving, without sending its keys to the operating system."
+        );
         send_enabled: bool = true (
             label = "Send Output",
             description = "Allow this module to press and release keys on the local system keyboard. Output is always system-wide."
@@ -61,6 +66,11 @@ const KEYBOARD_SCRIPT_METHODS: &[&str] = &["tapKey", "pressKey", "releaseKey"];
             input_active: bool = false (
                 label = "Input Active",
                 description = "Whether the selected keyboard input device is currently available.",
+                read_only = true
+            );
+            capture_active: bool = false (
+                label = "Capture Active",
+                description = "Whether Chataigne currently has exclusive access to the selected keyboard.",
                 read_only = true
             );
             output_active: bool = false (
@@ -151,18 +161,23 @@ impl KeyboardModule {
     }
 
     fn on_param_change_inner(&mut self, ctx: &mut ProcessCtx, param: NodeId) {
+        let device_changed = self.device.is_bound() && self.device.id() == param;
+        let capture_changed = self.capture_keyboard.is_bound() && self.capture_keyboard.id() == param;
         let settings_changed = [
             self.device.is_bound().then(|| self.device.id()),
             self.receive_enabled.is_bound().then(|| self.receive_enabled.id()),
             self.send_enabled.is_bound().then(|| self.send_enabled.id()),
+            self.capture_keyboard.is_bound().then(|| self.capture_keyboard.id()),
         ]
         .into_iter()
         .any(|id| id == Some(param));
         // Read authored settings before our own warning/metadata edits can change them.
         let can_project = settings_changed && self.guard_output(ctx) && self.guard_output_settings(ctx);
-        if self.device.is_bound() && self.device.id() == param {
+        if device_changed || capture_changed {
             if let Some(runtime) = self.input.runtime.as_mut() {
-                if let Err(error) = runtime.configure(self.device.get_ref().as_str()) {
+                if let Err(error) =
+                    runtime.configure_capture(self.device.get_ref().as_str(), self.capture_keyboard.get())
+                {
                     self.stop_input_backend();
                     self.set_backend_warning(ctx, KEYBOARD_INPUT_WARNING_ID, &error);
                 }
@@ -170,6 +185,7 @@ impl KeyboardModule {
             self.request_input_service();
             if self.input.catalog.as_ref().is_none_or(|row| !row.current()) {
                 self.clear_input_values(ctx);
+                self.clear_capture_state(ctx);
             }
             self.refresh_data_capabilities(ctx);
             self.refresh_selection_warning(ctx, self.selected_input_device().as_ref());
@@ -187,6 +203,7 @@ impl KeyboardModule {
                 self.clear_device_warning(ctx, KEYBOARD_SELECTION_WARNING_ID);
                 self.clear_backend_warning(ctx, "keyboard_input_pressure");
                 self.clear_input_values(ctx);
+                self.clear_capture_state(ctx);
             }
         }
 
@@ -410,6 +427,7 @@ impl Node for KeyboardModule {
         self.clear_backend_warning(ctx, KEYBOARD_OUTPUT_WARNING_ID);
         self.clear_backend_warning(ctx, "keyboard_input_pressure");
         self.clear_device_warning(ctx, KEYBOARD_SELECTION_WARNING_ID);
+        self.clear_capture_state(ctx);
         self.base.set_connected(ctx, false);
         self.reset_values(ctx);
     }
