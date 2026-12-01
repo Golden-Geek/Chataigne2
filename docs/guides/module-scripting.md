@@ -107,6 +107,15 @@ MIDI modules expose:
 OSC modules expose `sendMessage(address, ...values)`, `sendOSC(address, ...values)`, and
 `sendOsc(address, ...values)`.
 
+OSCQuery modules expose:
+
+- `refresh()` reloads the remote address space.
+- `setListening(address, enabled)` sets the address's Listen override.
+- `setBranchSynced(address, enabled)` excludes or restores a remote container.
+
+Edits to writable mirrored parameters send OSC. Mirrored values use the common module
+value callback. See the [OSCQuery guide](oscquery.md) for connection and tree settings.
+
 MQTT modules expose `publish(topic, payload, qos, retain)`, `publishText(topic, text, qos, retain)`,
 and `publishJson(topic, value, qos, retain)`.
 

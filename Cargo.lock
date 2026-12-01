@@ -32,6 +32,7 @@ dependencies = [
  "joycon-rs",
  "leap-sys",
  "libloading 0.8.9",
+ "mdns-sd",
  "midir",
  "midly",
  "mio",
@@ -2270,6 +2271,8 @@ version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e139bc46ca777eb5efaf62df0ab8cc5fd400866427e56c68b22e414e53bd3be"
 dependencies = [
+ "futures-core",
+ "futures-sink",
  "spin",
 ]
 
